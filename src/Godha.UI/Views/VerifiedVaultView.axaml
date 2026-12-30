@@ -104,6 +104,42 @@
         </Border>
 
         <Border Classes="godha-card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2">
+                <TextBlock Text="WAVE 33 · BACKUPS, WHAT'S NEW &amp; AGREEMENT" FontSize="10.5" FontWeight="Bold"
+                           Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                <TextBlock Text="CNSA 2.0 Encrypted Backups &amp; Onboarding Re-Entry" FontSize="14" FontWeight="SemiBold" />
+              </StackPanel>
+              <Border Grid.Column="1" Classes="godha-chip-verified" VerticalAlignment="Center">
+                <TextBlock Text="ML-KEM-1024" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource GodhaVerifiedBrush}" />
+              </Border>
+            </Grid>
+            <TextBlock Text="{Binding BackupDestinationSummary}" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding LastPqcBackupStatus}" FontSize="11" Opacity="0.84" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding TermsAcceptanceSummary}" FontSize="10.5" Opacity="0.72" TextWrapping="Wrap" />
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+              <Button Classes="primary compact" Content="Backup Destination…"
+                      Command="{Binding OpenBackupSettingsCommand}"
+                      AutomationProperties.Name="Change Encrypted Backup Destination" />
+              <Button Classes="subtle compact" Content="Run CNSA 2.0 Backup Now"
+                      Command="{Binding RunEncryptedPqcBackupNowCommand}"
+                      AutomationProperties.Name="Run CNSA 2.0 Encrypted Backup Now" />
+              <Button Classes="subtle compact" Content="What's New"
+                      Command="{Binding ReopenWhatsNewCommand}"
+                      AutomationProperties.Name="Re-open What's New Release Highlights" />
+              <Button Classes="subtle compact" Content="Terms &amp; Privacy"
+                      Command="{Binding OpenTermsSettingsCommand}"
+                      AutomationProperties.Name="Review Terms, Athlete Data and Fair-Play Privacy" />
+            </WrapPanel>
+            <Border Classes="godha-card-compact" Opacity="0.78">
+              <TextBlock Text="Innvt One Cloud Sync · Coming Soon (Paid Subscription via Framework) — Local, iCloud Drive, Google Drive, OneDrive &amp; Custom Folder backups stay free forever."
+                         FontSize="10.5" TextWrapping="Wrap" />
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="godha-card">
           <StackPanel Spacing="8">
             <TextBlock Text="Stadium Glass &amp; Accessibility Settings" FontSize="14" FontWeight="SemiBold" />
             <TextBlock Text="Zero legacy Keychain prompts · Native Cmd+Q instant exit · Keyboard shortcuts ⌘1–6, ⌘K, ⌘J, ⌘⇧T, ⌘⇧G."

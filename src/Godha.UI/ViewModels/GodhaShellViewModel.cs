@@ -2,15 +2,19 @@
 // Copyright 2026 Godha / Innvt contributors.
 
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using Avalonia.Collections;
 using Avalonia.Media;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Core.Onboarding;
 using Godha.Core.Domain;
 using Godha.Core.Services;
 using Godha.Infrastructure.Memory;
+using Godha.UI.Services;
 
 namespace Godha.UI.ViewModels;
 
@@ -32,6 +36,8 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     private readonly TrainingCentreAndPerformanceService _centreService = new();
     private readonly GodhaMemKernelService _memKernel;
     private readonly GodhaConnectService _connectService;
+    private readonly GodhaOnboardingCoordinator _onboardingCoordinator;
+    private readonly bool _persistBackupsToDisk;
     private readonly string _connectPublishableKey;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly List<QuickSearchMatch> _quickSearchCatalog = [];
@@ -41,6 +47,20 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     private int _malfunctionCounter;
     private int _protestCounter = 4;
     private bool _disposed;
+
+    [ObservableProperty] private InnvtStartupRouteDecision _startupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+    [ObservableProperty] private bool _isFirstRunOnboardingVisible;
+    [ObservableProperty] private bool _isWhatsNewOverlayVisible;
+    [ObservableProperty] private bool _isBackupSettingsOverlayVisible;
+    [ObservableProperty] private bool _isTermsSettingsOverlayVisible;
+    [ObservableProperty] private InnvtBackupProvider _selectedBackupProvider = InnvtBackupProvider.LocalOnly;
+    [ObservableProperty] private string? _backupCustomPath;
+    [ObservableProperty] private InnvtBackupCadence _selectedBackupCadence = InnvtBackupCadence.Daily;
+    [ObservableProperty] private string _selectedQuickStartFocus = "home";
+    [ObservableProperty] private string _backupDestinationSummary = string.Empty;
+    [ObservableProperty] private string _lastPqcBackupStatus =
+        "CNSA 2.0 encrypted backups (ML-KEM-1024 + AES-256-GCM + ML-DSA-87) ready offline — run anytime from Settings.";
+    [ObservableProperty] private string _termsAcceptanceSummary = string.Empty;
 
     [ObservableProperty] private string _activeNavId = "home";
     [ObservableProperty] private string _activeSectionTitle = "Command Home";
@@ -115,8 +135,63 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public ObservableCollection<SportRulePack> InstalledRulePacks { get; } = [];
     public ObservableCollection<SportLanguageDescriptor> AvailableLanguages { get; } = [];
 
+    public IReadOnlyList<InnvtOnboardingStoryItem> OnboardingStoryItems { get; }
+    public InnvtWhatsNewRelease CurrentWhatsNewRelease { get; }
+    public IReadOnlyList<InnvtDetectedBackupLocation> DetectedBackupLocations { get; }
+    public GodhaBackupRunOutcome? LastBackupOutcome { get; private set; }
+
+    public string OnboardingHeadline => GodhaOnboardingContentCatalog.WelcomeHeadline;
+    public string OnboardingSubtitle => GodhaOnboardingContentCatalog.WelcomeSubtitle;
+    public string OnboardingTermsSummary => GodhaOnboardingContentCatalog.TermsSummary;
+    public string OnboardingFullAgreementText => GodhaOnboardingContentCatalog.FullAgreementText;
+    public string CurrentAppVersion => _onboardingCoordinator.CurrentAppVersion;
+    public InnvtOnboardingState OnboardingState => _onboardingCoordinator.CurrentState;
+    public bool IsWorkspaceVisible => !IsFirstRunOnboardingVisible;
+    public bool IsQuickStartEscoresSelected => string.Equals(SelectedQuickStartFocus, "range", StringComparison.Ordinal);
+    public bool IsQuickStartCentreSelected => string.Equals(SelectedQuickStartFocus, "centre", StringComparison.Ordinal);
+    public bool IsQuickStartShotokanSelected => string.Equals(SelectedQuickStartFocus, "vault", StringComparison.Ordinal);
+
     public GodhaShellViewModel()
+        : this(
+            onboardingStateStore: InMemoryGodhaOnboardingStateStore.CreateCompleted(),
+            backupLocationResolver: null,
+            currentAppVersion: null,
+            localBackupFallbackRoot: null,
+            persistBackupsToDisk: false)
     {
+    }
+
+    public GodhaShellViewModel(
+        IInnvtOnboardingStateStore onboardingStateStore,
+        InnvtBackupLocationResolver? backupLocationResolver = null,
+        string? currentAppVersion = null,
+        string? localBackupFallbackRoot = null,
+        bool persistBackupsToDisk = true)
+    {
+        ArgumentNullException.ThrowIfNull(onboardingStateStore);
+
+        // Synchronous Zero-Flash 3-State Startup Gate evaluated BEFORE mounting UI
+        _onboardingCoordinator = new GodhaOnboardingCoordinator(
+            onboardingStateStore,
+            backupLocationResolver,
+            backupEngine: null,
+            currentAppVersion: currentAppVersion,
+            localFallbackRoot: localBackupFallbackRoot);
+        _persistBackupsToDisk = persistBackupsToDisk;
+
+        OnboardingStoryItems = GodhaOnboardingCoordinator.BuildStoryItems();
+        CurrentWhatsNewRelease = _onboardingCoordinator.BuildCurrentWhatsNewRelease();
+        DetectedBackupLocations = _onboardingCoordinator.DetectBackupLocations();
+
+        var persistedState = _onboardingCoordinator.CurrentState;
+        _selectedBackupProvider = persistedState.BackupProvider;
+        _backupCustomPath = persistedState.BackupCustomPath;
+        _selectedBackupCadence = persistedState.BackupCadence;
+
+        _startupRoute = _onboardingCoordinator.EvaluateStartupRoute(hasReleaseHighlights: true);
+        _isFirstRunOnboardingVisible = _startupRoute == InnvtStartupRouteDecision.FirstTimeOnboarding;
+        _isWhatsNewOverlayVisible = _startupRoute == InnvtStartupRouteDecision.WhatsNewUpdate;
+
         var issfPack = _packRegistry.GetIssf10mPack();
         _championshipEngine = GodhaSampleArenaData.CreateSampleLiveChampionshipEngine(issfPack);
         _championshipEngine.AddOfficerSignature(new OfficerSignature(
@@ -143,6 +218,24 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         LoadRulePacksAndLanguages();
         BuildQuickSearchCatalog();
         FilterQuickSearch(string.Empty);
+        RefreshOnboardingAndBackupSummaries();
+    }
+
+    public static GodhaShellViewModel CreateForLiveApp(
+        string? stateDirectory = null,
+        string? currentAppVersion = null,
+        string? localBackupFallbackRoot = null)
+    {
+        var resolvedStateDir = string.IsNullOrWhiteSpace(stateDirectory)
+            ? GodhaOnboardingCoordinator.ResolveDefaultLiveStateDirectory()
+            : Path.GetFullPath(stateDirectory);
+        var store = new InnvtOnboardingStateStore(resolvedStateDir);
+        return new GodhaShellViewModel(
+            onboardingStateStore: store,
+            backupLocationResolver: null,
+            currentAppVersion: currentAppVersion,
+            localBackupFallbackRoot: localBackupFallbackRoot,
+            persistBackupsToDisk: true);
     }
 
     public bool IsCommandHomeVisible => ActiveNavId == "home";
@@ -159,6 +252,173 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public MatchLifecycleState MatchLifecycleState => _championshipEngine.LifecycleState;
 
     partial void OnQuickSearchQueryChanged(string value) => FilterQuickSearch(value);
+
+    partial void OnIsFirstRunOnboardingVisibleChanged(bool value) =>
+        OnPropertyChanged(nameof(IsWorkspaceVisible));
+
+    partial void OnSelectedQuickStartFocusChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsQuickStartEscoresSelected));
+        OnPropertyChanged(nameof(IsQuickStartCentreSelected));
+        OnPropertyChanged(nameof(IsQuickStartShotokanSelected));
+    }
+
+    [RelayCommand]
+    private void SelectQuickStartFocus(string? focusSectionId)
+    {
+        if (string.IsNullOrWhiteSpace(focusSectionId))
+            return;
+        SelectedQuickStartFocus = focusSectionId.Trim().ToLowerInvariant();
+    }
+
+    [RelayCommand]
+    private void CompleteOnboarding(InnvtOnboardingCompletionArgs? args)
+    {
+        var provider = args?.BackupProvider ?? SelectedBackupProvider;
+        var customPath = args?.BackupCustomPath ?? BackupCustomPath;
+        var cadence = args?.BackupCadence ?? SelectedBackupCadence;
+
+        if (provider == InnvtBackupProvider.InnvtOneFuture)
+            provider = InnvtBackupProvider.LocalOnly;
+        if (provider == InnvtBackupProvider.CustomFolder && string.IsNullOrWhiteSpace(customPath))
+            provider = InnvtBackupProvider.LocalOnly;
+
+        var saved = _onboardingCoordinator.CompleteOnboarding(provider, customPath, cadence);
+        SelectedBackupProvider = saved.BackupProvider;
+        BackupCustomPath = saved.BackupCustomPath;
+        SelectedBackupCadence = saved.BackupCadence;
+
+        StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+        IsFirstRunOnboardingVisible = false;
+        IsWhatsNewOverlayVisible = false;
+        RefreshOnboardingAndBackupSummaries();
+
+        if (!string.IsNullOrWhiteSpace(SelectedQuickStartFocus) &&
+            !string.Equals(SelectedQuickStartFocus, "home", StringComparison.Ordinal))
+        {
+            SelectSection(SelectedQuickStartFocus);
+        }
+
+        RunEncryptedPqcBackupNow();
+    }
+
+    [RelayCommand]
+    private void DismissWhatsNew()
+    {
+        if (_onboardingCoordinator.CurrentState.OnboardingCompleted
+            && !string.Equals(_onboardingCoordinator.CurrentState.LastSeenAppVersion, CurrentAppVersion, StringComparison.Ordinal))
+        {
+            _onboardingCoordinator.MarkWhatsNewSeen();
+        }
+
+        StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+        IsWhatsNewOverlayVisible = false;
+        RefreshOnboardingAndBackupSummaries();
+    }
+
+    [RelayCommand]
+    private void ReopenWhatsNew()
+    {
+        IsBackupSettingsOverlayVisible = false;
+        IsTermsSettingsOverlayVisible = false;
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+        IsWhatsNewOverlayVisible = true;
+    }
+
+    [RelayCommand]
+    private void OpenBackupSettings()
+    {
+        var current = _onboardingCoordinator.CurrentState;
+        SelectedBackupProvider = current.BackupProvider;
+        BackupCustomPath = current.BackupCustomPath;
+        SelectedBackupCadence = current.BackupCadence;
+        IsWhatsNewOverlayVisible = false;
+        IsTermsSettingsOverlayVisible = false;
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+        IsBackupSettingsOverlayVisible = true;
+    }
+
+    [RelayCommand]
+    private void CloseBackupSettingsOverlay() => IsBackupSettingsOverlayVisible = false;
+
+    [RelayCommand]
+    private void SaveBackupPreferenceAndRunPqcBackup()
+    {
+        if (SelectedBackupProvider == InnvtBackupProvider.InnvtOneFuture)
+        {
+            LastPqcBackupStatus = "Innvt One Cloud Sync is Coming Soon (paid subscription via Framework) — pick a free local or personal cloud drive above.";
+            return;
+        }
+
+        if (SelectedBackupProvider == InnvtBackupProvider.CustomFolder && string.IsNullOrWhiteSpace(BackupCustomPath))
+        {
+            LastPqcBackupStatus = "Enter or choose a custom backup folder path, or tap Keep on This Device.";
+            return;
+        }
+
+        var updated = _onboardingCoordinator.UpdateBackupPreference(
+            SelectedBackupProvider,
+            BackupCustomPath,
+            SelectedBackupCadence);
+        SelectedBackupProvider = updated.BackupProvider;
+        BackupCustomPath = updated.BackupCustomPath;
+        SelectedBackupCadence = updated.BackupCadence;
+        RefreshOnboardingAndBackupSummaries();
+        RunEncryptedPqcBackupNow();
+        IsBackupSettingsOverlayVisible = false;
+    }
+
+    [RelayCommand]
+    private void ResetBackupToLocalOnly()
+    {
+        var updated = _onboardingCoordinator.UpdateBackupPreference(
+            InnvtBackupProvider.LocalOnly,
+            customPath: null,
+            SelectedBackupCadence);
+        SelectedBackupProvider = updated.BackupProvider;
+        BackupCustomPath = updated.BackupCustomPath;
+        SelectedBackupCadence = updated.BackupCadence;
+        RefreshOnboardingAndBackupSummaries();
+        IsBackupSettingsOverlayVisible = false;
+    }
+
+    [RelayCommand]
+    private void RunEncryptedPqcBackupNow()
+    {
+        if (_disposed)
+            return;
+
+        var outcome = _onboardingCoordinator.RunEncryptedPqcBackup(
+            BuildBackupSnapshotJson(),
+            writeToDisk: _persistBackupsToDisk);
+        LastBackupOutcome = outcome;
+        LastPqcBackupStatus = outcome.StatusSummary;
+    }
+
+    [RelayCommand]
+    private void OpenTermsSettings()
+    {
+        IsWhatsNewOverlayVisible = false;
+        IsBackupSettingsOverlayVisible = false;
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+        IsTermsSettingsOverlayVisible = true;
+    }
+
+    [RelayCommand]
+    private void CloseTermsSettingsOverlay() => IsTermsSettingsOverlayVisible = false;
+
+    [RelayCommand]
+    private void PickSuggestedCustomBackupFolder()
+    {
+        SelectedBackupProvider = InnvtBackupProvider.CustomFolder;
+        if (string.IsNullOrWhiteSpace(BackupCustomPath))
+        {
+            BackupCustomPath = Path.Combine(_onboardingCoordinator.LocalFallbackRoot, "CustomBackup");
+        }
+    }
 
     public void SelectSection(string sectionId)
     {
@@ -309,6 +569,8 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     {
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
+        IsBackupSettingsOverlayVisible = false;
+        IsTermsSettingsOverlayVisible = false;
     }
 
     [RelayCommand]
@@ -820,7 +1082,42 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             new QuickSearchMatch("ACWR 1.08 Optimal · Malayalam Svara-TTS", "Biomechanics Pose Cues · 28-Day Workload Corridor & Indic Audio", "LAB", "lab"),
             new QuickSearchMatch("Folium W3C VC 2.0 Credential Exporter", "Dual-Signed Ratified Proof · MemKernel U > T > A Trust Guard", "VAULT", "vault"),
             new QuickSearchMatch("Puliyanmakkal Shotokan Karate · PSK-2026-KYU1-0042", "Godha Connect Exact-Code Belt Verifier · DPDP <18 InitialsOnly", "CONNECT", "vault"),
+            new QuickSearchMatch("CNSA 2.0 Encrypted Backups, What's New & Terms", "Change Backup Destination (Local/iCloud/Google Drive/OneDrive/Custom) or Review Terms", "SETTINGS", "settings"),
         ]);
+    }
+
+    private string BuildBackupSnapshotJson()
+    {
+        var snapshot = new
+        {
+            schema = "godha.pqc.backup.snapshot.v1",
+            appVersion = CurrentAppVersion,
+            activeDiscipline = ActiveDisciplineContext,
+            activeLanguage = ActiveLanguageCode,
+            matchId = GodhaSampleArenaData.SampleMatchId,
+            matchLifecycleState = MatchLifecycleState.ToString(),
+            ledgerTipSha256 = _championshipEngine.CurrentChainTipHashHex,
+            verifiedScoreEvents = _championshipEngine.Events.Count,
+            acwrHundredths = ActiveAcwr.AcwrHundredths,
+            backupProvider = SelectedBackupProvider.ToString(),
+            backupCadence = SelectedBackupCadence.ToString(),
+            capturedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
+        };
+        return JsonSerializer.Serialize(snapshot);
+    }
+
+    private void RefreshOnboardingAndBackupSummaries()
+    {
+        var state = _onboardingCoordinator.CurrentState;
+        var providerName = GodhaOnboardingCoordinator.FormatProviderDisplayName(state.BackupProvider);
+        var pathNote = state.BackupProvider == InnvtBackupProvider.CustomFolder && !string.IsNullOrWhiteSpace(state.BackupCustomPath)
+            ? $" · {state.BackupCustomPath}"
+            : string.Empty;
+        BackupDestinationSummary =
+            $"{providerName}{pathNote} · Schedule: {state.BackupCadence} · CNSA 2.0 (ML-KEM-1024 + AES-256-GCM + ML-DSA-87)";
+        TermsAcceptanceSummary = state.TermsAcceptedVersion is { Length: > 0 } ver
+            ? $"Accepted Terms & Fair-Play Privacy ({ver}) · Last Seen Release: v{state.LastSeenAppVersion ?? CurrentAppVersion}"
+            : $"Terms & Fair-Play Privacy ({GodhaOnboardingContentCatalog.CurrentTermsVersion}) · Pending First-Run Acceptance";
     }
 
     private void FilterQuickSearch(string query)
@@ -869,6 +1166,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             // Already disposed
         }
         _lifetimeCts.Dispose();
+        _onboardingCoordinator.Dispose();
         await _memKernel.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -891,6 +1189,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             // Already disposed
         }
         _lifetimeCts.Dispose();
+        _onboardingCoordinator.Dispose();
         _ = _memKernel.DisposeAsync();
     }
 }

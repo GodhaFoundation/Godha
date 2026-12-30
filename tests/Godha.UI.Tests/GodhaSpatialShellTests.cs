@@ -5,13 +5,20 @@ using System.Diagnostics;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Godha.Core.Domain;
+using Godha.Core.Services;
 using Godha.Desktop;
 using Godha.UI;
+using Godha.UI.Services;
 using Godha.UI.ViewModels;
 using Godha.UI.Views;
 using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.Abstractions.Onboarding;
+using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Contracts.Onboarding;
 using Innvt.Framework.Core.Lifecycle;
+using Innvt.Framework.Core.Onboarding;
 using SkiaSharp;
 
 namespace Godha.UI.Tests;
@@ -278,5 +285,194 @@ public sealed class GodhaSpatialShellTests
         Assert.True(
             elapsedMs < 200,
             $"MainWindow close + ViewModel dispose took {elapsedMs} ms (budget < 200 ms).");
+    }
+
+    private sealed class StubBackupProbe : IInnvtBackupEnvironmentProbe
+    {
+        private readonly string _profileRoot;
+        private readonly HashSet<string> _existingDirs;
+
+        public StubBackupProbe(string profileRoot, params string[] existingDirs)
+        {
+            _profileRoot = profileRoot;
+            _existingDirs = new HashSet<string>(existingDirs, StringComparer.Ordinal);
+        }
+
+        public bool IsMacOS => true;
+        public bool IsWindows => false;
+        public string? UserProfilePath => _profileRoot;
+        public string? GetEnvironmentVariable(string variableName) => null;
+        public bool DirectoryExists(string path) => _existingDirs.Contains(path);
+        public IEnumerable<string> EnumerateDirectories(string directoryPath, string searchPattern) =>
+            _existingDirs.Where(d => d.StartsWith(directoryPath + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Wave33_ZeroFlash_Onboarding_WhatsNew_PqcBackup_SettingsReentry_And_OssFallback_Pass_And_Render_2x()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave33-ui-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var backupRoot = Path.Combine(tempRoot, "backups");
+        var customDir = Path.Combine(tempRoot, "custom-drive");
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var fakeICloud = Path.Combine(tempRoot, "Library", "Mobile Documents", "com~apple~CloudDocs");
+            var fakeGDrive = Path.Combine(tempRoot, "Library", "CloudStorage", "GoogleDrive-athlete", "My Drive");
+            var fakeOneDrive = Path.Combine(tempRoot, "OneDrive");
+            var probe = new StubBackupProbe(
+                tempRoot,
+                fakeICloud,
+                Path.Combine(tempRoot, "Library", "CloudStorage"),
+                Path.Combine(tempRoot, "Library", "CloudStorage", "GoogleDrive-athlete"),
+                fakeGDrive,
+                fakeOneDrive);
+            var resolver = new InnvtBackupLocationResolver(probe);
+
+            HeadlessAvaloniaHarness.RunOnUiThread(() =>
+            {
+                var outDir = ResolveArtifactsParityDir();
+
+                // 1. Fresh install -> Zero-Flash FirstTimeOnboarding (persistent, NEVER auto-dismisses)
+                var store1 = new InnvtOnboardingStateStore(stateDir);
+                using var vm1 = new GodhaShellViewModel(store1, resolver, "0.1.0", backupRoot, persistBackupsToDisk: true);
+                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vm1.StartupRoute);
+                Assert.True(vm1.IsFirstRunOnboardingVisible);
+                Assert.False(vm1.IsWorkspaceVisible);
+                Assert.False(vm1.IsWhatsNewOverlayVisible);
+                Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.AppleICloudDrive && l.IsDetected);
+                Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.GoogleDrive && l.IsDetected);
+                Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.OneDrive && l.IsDetected);
+                Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.InnvtOneFuture && l.IsComingSoon);
+
+                var view1 = new MainShellView { DataContext = vm1 };
+                Assert.True(view1.OnboardingFlowHost.IsVisible);
+                Assert.False(view1.Shell.IsVisible);
+
+                // Terms card MUST start collapsed by default
+                using (var welcomeDesktopBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view1, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "07-desktop-wave33-onboarding-welcome-2x.png")))
+                {
+                    Assert.Equal(2560, welcomeDesktopBmp.Width);
+                    AssertNonBlankVisual(welcomeDesktopBmp, "Wave 33 Desktop Dark Onboarding Welcome");
+                }
+
+                var agreementCard = view1.OnboardingFlowHost.GetVisualDescendants().OfType<InnvtExpandableAgreementCard>().First();
+                Assert.False(agreementCard.IsExpanded);
+
+                using (var welcomeMobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view1, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "08-mobile-wave33-onboarding-welcome-2x.png")))
+                {
+                    Assert.Equal(786, welcomeMobileBmp.Width);
+                    AssertNonBlankVisual(welcomeMobileBmp, "Wave 33 Mobile 393x852 Dark Onboarding Welcome");
+                }
+
+                // Step 2: WhatsApp-style Backup Choice Step
+                view1.OnboardingFlowHost.CurrentStep = InnvtOnboardingStep.Backup;
+                using (var backupDesktopBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view1, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "09-desktop-wave33-backup-choice-2x.png")))
+                {
+                    Assert.Equal(2560, backupDesktopBmp.Width);
+                    AssertNonBlankVisual(backupDesktopBmp, "Wave 33 Desktop Dark Backup Choice");
+                }
+
+                using (var backupMobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view1, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "10-mobile-wave33-backup-choice-2x.png")))
+                {
+                    Assert.Equal(786, backupMobileBmp.Width);
+                    AssertNonBlankVisual(backupMobileBmp, "Wave 33 Mobile 393x852 Dark Backup Choice");
+                }
+
+                // InnvtOneFuture CANNOT be persisted
+                Assert.Throws<ArgumentException>(() => store1.Save(new InnvtOnboardingState
+                {
+                    OnboardingCompleted = true,
+                    BackupProvider = InnvtBackupProvider.InnvtOneFuture,
+                }));
+
+                // Complete onboarding with CustomFolder + Weekly -> seals & verifies CNSA 2.0 backup on disk
+                vm1.SelectQuickStartFocusCommand.Execute("range");
+                vm1.CompleteOnboardingCommand.Execute(new InnvtOnboardingCompletionArgs(
+                    InnvtBackupProvider.CustomFolder,
+                    customDir,
+                    InnvtBackupCadence.Weekly,
+                    TermsAccepted: true));
+
+                Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, vm1.StartupRoute);
+                Assert.False(vm1.IsFirstRunOnboardingVisible);
+                Assert.True(vm1.IsWorkspaceVisible);
+                Assert.True(vm1.IsEscoresRangeVisible);
+                Assert.NotNull(vm1.LastBackupOutcome);
+                Assert.True(vm1.LastBackupOutcome!.Succeeded);
+                Assert.True(vm1.LastBackupOutcome.RoundTripRestored);
+                Assert.True(File.Exists(vm1.LastBackupOutcome.ArchiveFilePath));
+                Assert.True(File.Exists(vm1.LastBackupOutcome.ManifestFilePath));
+
+                // 2. Returning cold start on SAME version (0.1.0) -> Zero-Flash WorkspaceReady
+                var store2 = new InnvtOnboardingStateStore(stateDir);
+                using var vm2 = new GodhaShellViewModel(store2, resolver, "0.1.0", backupRoot, persistBackupsToDisk: true);
+                Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, vm2.StartupRoute);
+                Assert.False(vm2.IsFirstRunOnboardingVisible);
+                Assert.False(vm2.IsWhatsNewOverlayVisible);
+                Assert.True(vm2.IsWorkspaceVisible);
+                Assert.Equal(InnvtBackupProvider.CustomFolder, vm2.SelectedBackupProvider);
+                Assert.Equal(InnvtBackupCadence.Weekly, vm2.SelectedBackupCadence);
+
+                // 3. Version bump (0.2.0) -> WhatsNewUpdate ONCE, then WorkspaceReady after Continue
+                var store3 = new InnvtOnboardingStateStore(stateDir);
+                using var vm3 = new GodhaShellViewModel(store3, resolver, "0.2.0", backupRoot, persistBackupsToDisk: true);
+                Assert.Equal(InnvtStartupRouteDecision.WhatsNewUpdate, vm3.StartupRoute);
+                Assert.False(vm3.IsFirstRunOnboardingVisible);
+                Assert.True(vm3.IsWhatsNewOverlayVisible);
+
+                var view3 = new MainShellView { DataContext = vm3 };
+                using (var whatsNewBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view3, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "11-desktop-wave33-whats-new-2x.png")))
+                {
+                    Assert.Equal(2560, whatsNewBmp.Width);
+                    AssertNonBlankVisual(whatsNewBmp, "Wave 33 Desktop Dark What's New Dialog");
+                }
+
+                vm3.DismissWhatsNewCommand.Execute(null);
+                Assert.False(vm3.IsWhatsNewOverlayVisible);
+                Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, vm3.StartupRoute);
+
+                var store4 = new InnvtOnboardingStateStore(stateDir);
+                using var vm4 = new GodhaShellViewModel(store4, resolver, "0.2.0", backupRoot, persistBackupsToDisk: true);
+                Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, vm4.StartupRoute);
+                Assert.False(vm4.IsWhatsNewOverlayVisible);
+
+                // 4. Settings Re-Entry: Re-open What's New, Terms & Privacy, and Backup Destination anytime
+                vm4.ReopenWhatsNewCommand.Execute(null);
+                Assert.True(vm4.IsWhatsNewOverlayVisible);
+                vm4.DismissWhatsNewCommand.Execute(null);
+                Assert.False(vm4.IsWhatsNewOverlayVisible);
+
+                vm4.OpenTermsSettingsCommand.Execute(null);
+                Assert.True(vm4.IsTermsSettingsOverlayVisible);
+                vm4.CloseTermsSettingsOverlayCommand.Execute(null);
+                Assert.False(vm4.IsTermsSettingsOverlayVisible);
+
+                vm4.OpenBackupSettingsCommand.Execute(null);
+                Assert.True(vm4.IsBackupSettingsOverlayVisible);
+                vm4.SelectedBackupProvider = InnvtBackupProvider.LocalOnly;
+                vm4.SelectedBackupCadence = InnvtBackupCadence.Daily;
+                vm4.SaveBackupPreferenceAndRunPqcBackupCommand.Execute(null);
+                Assert.False(vm4.IsBackupSettingsOverlayVisible);
+                Assert.Equal(InnvtBackupProvider.LocalOnly, vm4.OnboardingState.BackupProvider);
+                Assert.NotNull(vm4.LastBackupOutcome);
+                Assert.True(vm4.LastBackupOutcome!.Succeeded);
+
+                // 5. Apache-2.0 OpenSource fallback view constructs cleanly
+                var ossView = GodhaOssOnboardingFactory.CreateOssOnboardingView();
+                Assert.Equal(InnvtContractBackupProvider.LocalOnly, ossView.SelectedProvider);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
     }
 }

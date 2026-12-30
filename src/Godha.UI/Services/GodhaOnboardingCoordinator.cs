@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Godha Foundation contributors.
+
+using System.Security.Cryptography;
+using System.Text;
+using Godha.Core.Services;
+using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.Abstractions.Onboarding;
+using Innvt.Framework.Contracts.Avalonia;
+using Innvt.Framework.Core.Onboarding;
+
+namespace Godha.UI.Services;
+
+/// <summary>
+/// In-memory <see cref="IInnvtOnboardingStateStore"/> used for deterministic headless UI previews and
+/// unit tests without writing to user profile directories.
+/// </summary>
+public sealed class InMemoryGodhaOnboardingStateStore : IInnvtOnboardingStateStore
+{
+    private InnvtOnboardingState _state;
+
+    public InMemoryGodhaOnboardingStateStore(InnvtOnboardingState? initialState = null)
+    {
+        _state = initialState ?? InnvtOnboardingState.Empty;
+    }
+
+    public static InMemoryGodhaOnboardingStateStore CreateCompleted(
+        string appVersion = GodhaOnboardingContentCatalog.CurrentAppVersion,
+        string termsVersion = GodhaOnboardingContentCatalog.CurrentTermsVersion,
+        InnvtBackupProvider provider = InnvtBackupProvider.LocalOnly,
+        InnvtBackupCadence cadence = InnvtBackupCadence.Daily,
+        string? customPath = null) =>
+        new(new InnvtOnboardingState
+        {
+            SchemaVersion = InnvtOnboardingState.CurrentSchemaVersion,
+            OnboardingCompleted = true,
+            TermsAcceptedVersion = termsVersion,
+            TermsAcceptedUtc = new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero),
+            LastSeenAppVersion = appVersion,
+            BackupProvider = provider,
+            BackupCustomPath = provider == InnvtBackupProvider.CustomFolder ? customPath : null,
+            BackupCadence = cadence,
+        });
+
+    public InnvtOnboardingState Load() => _state;
+
+    public void Save(InnvtOnboardingState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.BackupProvider == InnvtBackupProvider.InnvtOneFuture)
+            throw new ArgumentException("Innvt One Cloud Sync is Coming Soon and cannot yet be persisted.", nameof(state));
+        _state = state;
+    }
+
+    public void Reset() => _state = InnvtOnboardingState.Empty;
+}
+
+/// <summary>
+/// Outcome of executing a CNSA 2.0 Post-Quantum encrypted backup (<c>INNVTKE1</c> ML-KEM-1024 +
+/// AES-256-GCM + ML-DSA-87) to the selected WhatsApp-style backup destination.
+/// </summary>
+public sealed record GodhaBackupRunOutcome(
+    bool Succeeded,
+    string StatusSummary,
+    string? TargetDirectory,
+    string? ArchiveFilePath,
+    string? ManifestFilePath,
+    string? ArchiveSha512Hex,
+    bool RoundTripRestored);
+
+/// <summary>
+/// Bridges Framework Wave 33 shared onboarding (<see cref="InnvtOnboardingGate"/>,
+/// <see cref="InnvtOnboardingStateStore"/>, <see cref="InnvtBackupLocationResolver"/>) with
+/// <b>Godha</b>'s Phase 2 NSA CNSA 2.0 encrypted backup engine (<see cref="GodhaPqcBackupEngine"/>).
+/// Cross-product shared services (future Innvt One Cloud Sync) are delivered strictly through
+/// <c>Framework</c> and never invoked directly by Godha client code.
+/// </summary>
+public sealed class GodhaOnboardingCoordinator : IDisposable
+{
+    public static readonly InnvtAppIdentity AppIdentity = new("godha", "Godha", "com.godha.app");
+
+    private readonly InnvtOnboardingGate _gate;
+    private readonly InnvtBackupLocationResolver _locationResolver;
+    private readonly GodhaPqcBackupEngine _backupEngine;
+    private readonly string _currentAppVersion;
+    private readonly string _localFallbackRoot;
+    private readonly byte[] _kemPublicKey;
+    private readonly byte[] _kemPrivateKey;
+    private readonly byte[] _signingPublicKey;
+    private readonly byte[] _signingPrivateKey;
+    private bool _disposed;
+
+    public GodhaOnboardingCoordinator(
+        IInnvtOnboardingStateStore stateStore,
+        InnvtBackupLocationResolver? locationResolver = null,
+        GodhaPqcBackupEngine? backupEngine = null,
+        string? currentAppVersion = null,
+        string? localFallbackRoot = null)
+    {
+        ArgumentNullException.ThrowIfNull(stateStore);
+        _gate = new InnvtOnboardingGate(stateStore);
+        _locationResolver = locationResolver ?? new InnvtBackupLocationResolver();
+        _backupEngine = backupEngine ?? new GodhaPqcBackupEngine();
+        _currentAppVersion = string.IsNullOrWhiteSpace(currentAppVersion)
+            ? GodhaOnboardingContentCatalog.CurrentAppVersion
+            : currentAppVersion.Trim();
+        _localFallbackRoot = string.IsNullOrWhiteSpace(localFallbackRoot)
+            ? ResolveDefaultLocalBackupRoot()
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(localFallbackRoot));
+
+        (_kemPublicKey, _kemPrivateKey) = _backupEngine.GenerateBackupKemKeyPair();
+        (_signingPublicKey, _signingPrivateKey) = _backupEngine.GenerateBackupSigningKeyPair();
+    }
+
+    public static GodhaOnboardingCoordinator CreateLive(
+        string? stateDirectory = null,
+        string? currentAppVersion = null,
+        string? localFallbackRoot = null)
+    {
+        var resolvedStateDir = string.IsNullOrWhiteSpace(stateDirectory)
+            ? ResolveDefaultLiveStateDirectory()
+            : Path.GetFullPath(stateDirectory);
+        var store = new InnvtOnboardingStateStore(resolvedStateDir);
+        var fallback = string.IsNullOrWhiteSpace(localFallbackRoot)
+            ? ResolveDefaultLocalBackupRoot()
+            : localFallbackRoot;
+        return new GodhaOnboardingCoordinator(store, currentAppVersion: currentAppVersion, localFallbackRoot: fallback);
+    }
+
+    public string CurrentAppVersion => _currentAppVersion;
+    public string LocalFallbackRoot => _localFallbackRoot;
+    public InnvtOnboardingState CurrentState => _gate.CurrentState;
+
+    public static IReadOnlyList<InnvtOnboardingStoryItem> BuildStoryItems()
+    {
+        var items = GodhaOnboardingContentCatalog.ContractStoryItems;
+        var mapped = new InnvtOnboardingStoryItem[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            mapped[i] = new InnvtOnboardingStoryItem(items[i].IconKey, items[i].Title, items[i].Subtitle);
+        }
+        return Array.AsReadOnly(mapped);
+    }
+
+    public InnvtWhatsNewRelease BuildCurrentWhatsNewRelease()
+    {
+        var contract = GodhaOnboardingContentCatalog.GetContractWhatsNewRelease(_currentAppVersion);
+        var highlights = new InnvtWhatsNewHighlight[contract.Highlights.Count];
+        for (var i = 0; i < contract.Highlights.Count; i++)
+        {
+            highlights[i] = new InnvtWhatsNewHighlight(
+                contract.Highlights[i].IconKey,
+                contract.Highlights[i].Title,
+                contract.Highlights[i].Summary);
+        }
+
+        return new InnvtWhatsNewRelease(
+            contract.Version,
+            contract.Headline,
+            highlights,
+            contract.TechnicalNotes);
+    }
+
+    public InnvtStartupRouteDecision EvaluateStartupRoute(bool hasReleaseHighlights = true)
+    {
+        var context = new InnvtOnboardingGateContext(
+            currentAppVersion: _currentAppVersion,
+            requiredTermsVersion: GodhaOnboardingContentCatalog.CurrentTermsVersion,
+            hasReleaseHighlightsForCurrentVersion: hasReleaseHighlights,
+            requireTermsReacceptanceOnVersionChange: false);
+        return _gate.EvaluateStartupRoute(context);
+    }
+
+    public IReadOnlyList<InnvtDetectedBackupLocation> DetectBackupLocations() =>
+        _locationResolver.DetectLocations(GodhaOnboardingContentCatalog.AppFolderName, _localFallbackRoot);
+
+    public InnvtOnboardingState CompleteOnboarding(
+        InnvtBackupProvider provider,
+        string? customPath,
+        InnvtBackupCadence cadence,
+        DateTimeOffset? acceptedUtc = null) =>
+        _gate.CompleteOnboarding(
+            _currentAppVersion,
+            GodhaOnboardingContentCatalog.CurrentTermsVersion,
+            provider,
+            customPath,
+            cadence,
+            acceptedUtc);
+
+    public InnvtOnboardingState MarkWhatsNewSeen() =>
+        _gate.MarkWhatsNewSeen(_currentAppVersion);
+
+    public InnvtOnboardingState UpdateBackupPreference(
+        InnvtBackupProvider provider,
+        string? customPath,
+        InnvtBackupCadence cadence) =>
+        _gate.UpdateBackupPreference(provider, customPath, cadence);
+
+    public string ResolveTargetBackupDirectory(InnvtBackupProvider provider, string? customPath, out bool usedLocalFallback)
+    {
+        usedLocalFallback = false;
+        if (provider == InnvtBackupProvider.InnvtOneFuture)
+            throw new ArgumentException("Innvt One Cloud Sync is Coming Soon and cannot yet be selected.", nameof(provider));
+
+        try
+        {
+            return _locationResolver.ResolveBackupDirectory(
+                provider,
+                GodhaOnboardingContentCatalog.AppFolderName,
+                _localFallbackRoot,
+                customPath);
+        }
+        catch (InvalidOperationException)
+        {
+            // Cloud drive not mounted on this device — fall back cleanly to local vault backup directory
+            usedLocalFallback = true;
+            return _locationResolver.ResolveBackupDirectory(
+                InnvtBackupProvider.LocalOnly,
+                GodhaOnboardingContentCatalog.AppFolderName,
+                _localFallbackRoot);
+        }
+    }
+
+    public GodhaBackupRunOutcome RunEncryptedPqcBackup(string snapshotPayloadJson, bool writeToDisk = true)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(snapshotPayloadJson);
+
+        var state = _gate.CurrentState;
+        if (state.BackupProvider == InnvtBackupProvider.InnvtOneFuture)
+        {
+            return new GodhaBackupRunOutcome(
+                Succeeded: false,
+                StatusSummary: "Innvt One Cloud Sync is Coming Soon (paid subscription via Framework).",
+                TargetDirectory: null,
+                ArchiveFilePath: null,
+                ManifestFilePath: null,
+                ArchiveSha512Hex: null,
+                RoundTripRestored: false);
+        }
+
+        var payloadBytes = Encoding.UTF8.GetBytes(snapshotPayloadJson);
+        var nowUtc = DateTimeOffset.UtcNow;
+        var archive = _backupEngine.CreateEncryptedBackup(
+            plaintextPayload: payloadBytes,
+            recipientMlKem1024PublicKey: _kemPublicKey,
+            signerMlDsa87PrivateKey: _signingPrivateKey,
+            signerMlDsa87PublicKey: _signingPublicKey,
+            providerId: state.BackupProvider.ToString(),
+            cadence: state.BackupCadence.ToString(),
+            appVersion: _currentAppVersion,
+            createdAtUtc: nowUtc);
+
+        var verified = _backupEngine.TryVerifyAndRestoreBackup(
+            archive.HybridEnvelopeBytes,
+            archive.ManifestJson,
+            _kemPrivateKey,
+            _signingPublicKey,
+            out var restored,
+            out _);
+
+        var roundTripOk = verified && restored.AsSpan().SequenceEqual(payloadBytes);
+        CryptographicOperations.ZeroMemory(restored);
+
+        if (!roundTripOk)
+        {
+            return new GodhaBackupRunOutcome(
+                Succeeded: false,
+                StatusSummary: "CNSA 2.0 backup self-verification failed — archive was NOT written.",
+                TargetDirectory: null,
+                ArchiveFilePath: null,
+                ManifestFilePath: null,
+                ArchiveSha512Hex: null,
+                RoundTripRestored: false);
+        }
+
+        if (!writeToDisk)
+        {
+            return new GodhaBackupRunOutcome(
+                Succeeded: true,
+                StatusSummary: $"CNSA 2.0 Verified ({FormatProviderDisplayName(state.BackupProvider)} · {state.BackupCadence}) · ML-KEM-1024 + AES-256-GCM + ML-DSA-87 · SHA-512:{archive.Manifest.ArchiveSha512Hex[..14]}…",
+                TargetDirectory: null,
+                ArchiveFilePath: null,
+                ManifestFilePath: null,
+                ArchiveSha512Hex: archive.Manifest.ArchiveSha512Hex,
+                RoundTripRestored: true);
+        }
+
+        var targetDir = ResolveTargetBackupDirectory(state.BackupProvider, state.BackupCustomPath, out var usedFallback);
+        var portableMeta = InnvtBackupLocationResolver.CreateEncryptedBackupManifest(
+            AppIdentity,
+            _currentAppVersion,
+            usedFallback ? InnvtBackupProvider.LocalOnly : state.BackupProvider,
+            state.BackupCadence,
+            nowUtc);
+        var portableJson = InnvtBackupLocationResolver.SerializeManifestJson(portableMeta);
+
+        var receipt = GodhaPqcBackupEngine.WriteBackupToDirectory(targetDir, archive, portableJson);
+        var providerNote = usedFallback
+            ? $"{FormatProviderDisplayName(state.BackupProvider)} (staged locally until mount detected)"
+            : FormatProviderDisplayName(state.BackupProvider);
+
+        return new GodhaBackupRunOutcome(
+            Succeeded: true,
+            StatusSummary: $"CNSA 2.0 Backup Sealed & Verified · {providerNote} ({state.BackupCadence}) · {receipt.CiphertextBytes:N0} B · SHA-512:{receipt.ArchiveSha512Hex[..14]}…",
+            TargetDirectory: receipt.TargetDirectory,
+            ArchiveFilePath: receipt.ArchiveFilePath,
+            ManifestFilePath: receipt.ManifestFilePath,
+            ArchiveSha512Hex: receipt.ArchiveSha512Hex,
+            RoundTripRestored: true);
+    }
+
+    public static string FormatProviderDisplayName(InnvtBackupProvider provider) => provider switch
+    {
+        InnvtBackupProvider.LocalOnly => "This Device (Local)",
+        InnvtBackupProvider.AppleICloudDrive => "Apple iCloud Drive",
+        InnvtBackupProvider.GoogleDrive => "Google Drive",
+        InnvtBackupProvider.OneDrive => "Microsoft OneDrive",
+        InnvtBackupProvider.CustomFolder => "Custom Folder",
+        InnvtBackupProvider.InnvtOneFuture => "Innvt One Cloud Sync (Coming Soon)",
+        _ => "This Device (Local)",
+    };
+
+    public static string ResolveDefaultLiveStateDirectory()
+    {
+        var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(baseDir))
+            baseDir = Path.GetTempPath();
+        return Path.Combine(baseDir, "Godha", "Onboarding");
+    }
+
+    public static string ResolveDefaultLocalBackupRoot()
+    {
+        var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(baseDir))
+            baseDir = Path.GetTempPath();
+        return Path.Combine(baseDir, "Godha");
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        CryptographicOperations.ZeroMemory(_kemPrivateKey);
+        CryptographicOperations.ZeroMemory(_signingPrivateKey);
+    }
+}
+
+/// <summary>
+/// Apache-2.0 OpenSource fallback view factory backed by <see cref="InnvtOssOnboardingView"/>
+/// (<c>Innvt.Framework.Contracts.Avalonia</c>) so <c>InnvtFrameworkMode=OpenSource</c> remains
+/// 100% self-contained and buildable without private Framework assemblies.
+/// </summary>
+public static class GodhaOssOnboardingFactory
+{
+    public static InnvtOssOnboardingView CreateOssOnboardingView() =>
+        new(
+            appName: GodhaOnboardingContentCatalog.AppDisplayName,
+            tagline: GodhaOnboardingContentCatalog.Tagline,
+            fullTermsText: GodhaOnboardingContentCatalog.FullAgreementText);
+}

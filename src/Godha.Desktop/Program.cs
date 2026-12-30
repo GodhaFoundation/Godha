@@ -222,7 +222,7 @@ public sealed class GodhaDesktopApp : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
-            _shellViewModel = new GodhaShellViewModel();
+            _shellViewModel = GodhaShellViewModel.CreateForLiveApp();
             var window = new MainWindow(_shellViewModel);
             desktop.MainWindow = window;
 

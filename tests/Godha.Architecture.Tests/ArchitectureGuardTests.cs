@@ -333,4 +333,50 @@ public sealed class ArchitectureGuardTests
             Assert.DoesNotContain("FromMlDsa87DeterministicLabel", content, StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public void Wave33_Shared_Onboarding_Cnsa2_Backup_And_SharedServices_Gateway_Boundary_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml"));
+        var vaultViewAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "VerifiedVaultView.axaml"));
+        var coordinatorCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Services", "GodhaOnboardingCoordinator.cs"));
+        var backupEngineCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaPqcBackupEngine.cs"));
+        var pkgProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Packages.props"));
+
+        // 1. Canonical Framework Wave 33 controls adopted directly (zero local forks)
+        Assert.Contains("<fw:InnvtOnboardingFlowHost", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtWhatsNewDialog", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtBackupPreferenceStep", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtExpandableAgreementCard", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("OpenBackupSettingsCommand", vaultViewAxaml, StringComparison.Ordinal);
+        Assert.Contains("ReopenWhatsNewCommand", vaultViewAxaml, StringComparison.Ordinal);
+        Assert.Contains("OpenTermsSettingsCommand", vaultViewAxaml, StringComparison.Ordinal);
+        Assert.Contains("InnvtOnboardingStateStore", coordinatorCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtBackupLocationResolver", coordinatorCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOssOnboardingView", coordinatorCs, StringComparison.Ordinal);
+
+        // 2. Phase 2 CNSA 2.0 encrypted backup engine wired via IPqcCryptoProvider
+        Assert.Contains("SealHybridEnvelope", backupEngineCs, StringComparison.Ordinal);
+        Assert.Contains("TryOpenHybridEnvelope", backupEngineCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtPqcSignatureAlgorithm.MlDsa87", backupEngineCs, StringComparison.Ordinal);
+        Assert.Contains("godha-backup-v1", backupEngineCs, StringComparison.Ordinal);
+
+        // 3. Apache-2.0 OpenSource contracts package pinned for standalone builds
+        Assert.Contains("Innvt.Framework.Contracts.Avalonia", pkgProps, StringComparison.Ordinal);
+
+        // 4. 2026-12-30 Exclusive SharedServices <-> Framework Gateway Rule:
+        //    Godha client code must NEVER directly reference or call SharedServices!
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is not (".cs" or ".csproj" or ".axaml"))
+                continue;
+
+            var content = File.ReadAllText(file);
+            Assert.DoesNotContain("Innvt.SharedServices", content, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("SharedServices/", content, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("SharedServices\\", content, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

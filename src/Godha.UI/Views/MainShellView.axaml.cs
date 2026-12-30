@@ -2,14 +2,18 @@
 // Copyright 2026 Godha / Innvt contributors.
 
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Godha.UI.Controls;
 using Godha.UI.ViewModels;
@@ -24,6 +28,7 @@ public partial class MainShellView : UserControl
     {
         InitializeComponent();
         AttachGodhaBrandMark();
+        ConfigureWave33OnboardingSurfaces();
 
         var drawerAvaMark = InnvtBrandMarks.CreateAvaSereneHoverMonochromeMark(15d);
         drawerAvaMark.Name = "PART_AskAvaDrawerMark";
@@ -59,17 +64,144 @@ public partial class MainShellView : UserControl
     }
 
     public InnvtSpatialShell Shell => SpatialShell;
+    public InnvtOnboardingFlowHost OnboardingFlowHost => OnboardingHost;
+    public InnvtWhatsNewDialog WhatsNewDialogOverlay => WhatsNewOverlay;
+    public InnvtBackupPreferenceStep SettingsBackupStep => SettingsBackupPreferenceStep;
+
+    private void ConfigureWave33OnboardingSurfaces()
+    {
+        OnboardingHost.LogoContent = new GodhaLogoSlot
+        {
+            Name = "PART_GodhaOnboardingLogo",
+            SlotSize = 56d,
+            ShowBadgeContainer = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        WhatsNewOverlay.LogoContent = new GodhaLogoSlot
+        {
+            Name = "PART_GodhaWhatsNewLogo",
+            SlotSize = 48d,
+            ShowBadgeContainer = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        OnboardingHost.ProductQuickStartContent = BuildQuickStartFocusSelector();
+        OnboardingHost.BrowseFolderRequested += async (_, _) => await TryOpenNativeFolderPickerAsync();
+        SettingsBackupPreferenceStep.BrowseFolderRequested += async (_, _) => await TryOpenNativeFolderPickerAsync();
+    }
+
+    private WrapPanel BuildQuickStartFocusSelector()
+    {
+        var panel = new WrapPanel
+        {
+            Name = "PART_GodhaQuickStartPicker",
+            Orientation = Orientation.Horizontal,
+            ItemSpacing = 10,
+            LineSpacing = 10,
+        };
+
+        (string Id, string Title, string Detail)[] options =
+        [
+            ("range", "Escores 10.9 Precision", "Live ISSF decimal scoring & dual-key jury"),
+            ("centre", "Training Centre & Lab", "Facility slots, safety holds & ACWR"),
+            ("vault", "Shotokan & Folium VC", "Godha Connect & CNSA 2.0 verified proofs"),
+        ];
+
+        foreach (var (id, title, detail) in options)
+        {
+            var titleBlock = new TextBlock
+            {
+                Text = title,
+                FontSize = 13,
+                FontWeight = FontWeight.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var detailBlock = new TextBlock
+            {
+                Text = detail,
+                FontSize = 11.5,
+                Opacity = 0.78,
+                TextWrapping = TextWrapping.Wrap,
+            };
+
+            var btn = new Button
+            {
+                Name = $"PART_QuickStart_{id}",
+                MinHeight = 56,
+                MinWidth = 200,
+                Padding = new Thickness(14, 10),
+                Content = new StackPanel { Spacing = 2, Children = { titleBlock, detailBlock } },
+            };
+            btn.Classes.Add("godha-tile-btn");
+            AutomationProperties.SetName(btn, $"{title}. {detail}");
+            var captured = id;
+            btn.Click += (_, _) =>
+            {
+                if (DataContext is GodhaShellViewModel vm)
+                    vm.SelectQuickStartFocusCommand.Execute(captured);
+            };
+            panel.Children.Add(btn);
+        }
+
+        return panel;
+    }
+
+    private async Task TryOpenNativeFolderPickerAsync()
+    {
+        if (DataContext is not GodhaShellViewModel vm)
+            return;
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider is not { CanPickFolder: true } provider)
+            return;
+
+        try
+        {
+            var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose Godha Encrypted Backup Folder",
+                AllowMultiple = false,
+            });
+            var picked = folders.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(picked))
+            {
+                vm.SelectedBackupProvider = InnvtBackupProvider.CustomFolder;
+                vm.BackupCustomPath = picked;
+            }
+        }
+        catch (Exception)
+        {
+            // Headless or restricted platform environment falls back cleanly to PickSuggestedCustomBackupFolderCommand
+        }
+    }
 
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not GodhaShellViewModel vm)
             return;
 
-        if (e.Key == Key.Escape && (vm.IsAskAvaOpen || vm.IsQuickSearchOpen))
-        {
-            vm.CloseActiveOverlayCommand.Execute(null);
-            e.Handled = true;
+        // First-Run Onboarding is persistent and NEVER dismissed or bypassed by workspace shortcuts
+        if (vm.IsFirstRunOnboardingVisible)
             return;
+
+        if (e.Key == Key.Escape)
+        {
+            if (vm.IsWhatsNewOverlayVisible)
+            {
+                vm.DismissWhatsNewCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (vm.IsAskAvaOpen || vm.IsQuickSearchOpen || vm.IsBackupSettingsOverlayVisible || vm.IsTermsSettingsOverlayVisible)
+            {
+                vm.CloseActiveOverlayCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
         }
 
         if (e.Key == Key.Enter)

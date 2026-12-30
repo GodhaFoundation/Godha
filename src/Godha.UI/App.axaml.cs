@@ -81,10 +81,8 @@ public sealed class GodhaApp : Application
     {
         if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
         {
-            var vm = new GodhaShellViewModel
-            {
-                ShowSimulatedTrafficLights = false,
-            };
+            var vm = GodhaShellViewModel.CreateForLiveApp();
+            vm.ShowSimulatedTrafficLights = false;
             singleView.MainView = new MainShellView { DataContext = vm };
         }
         base.OnFrameworkInitializationCompleted();

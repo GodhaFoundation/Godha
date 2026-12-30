@@ -16,6 +16,7 @@
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Innvt.Framework.Contracts" Version="0.1.0-alpha.1" />
     <PackageVersion Include="Innvt.Framework.Contracts.Crypto" Version="0.1.0-alpha.1" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Avalonia" Version="0.1.0-alpha.1" />
     <PackageVersion Include="Avalonia" Version="12.1.4" />
     <PackageVersion Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageVersion Include="Avalonia.Android" Version="12.1.4" />
@@ -51,6 +52,12 @@
                     Version="$(InnvtContractsVersion)"
                     Condition="'$(InnvtContractsVersion)' != ''" />
     <PackageVersion Include="Innvt.Framework.Contracts.Crypto"
+                    Version="0.1.0-alpha.1"
+                    Condition="'$(InnvtContractsVersion)' == ''" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Avalonia"
+                    Version="$(InnvtContractsVersion)"
+                    Condition="'$(InnvtContractsVersion)' != ''" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Avalonia"
                     Version="0.1.0-alpha.1"
                     Condition="'$(InnvtContractsVersion)' == ''" />
   </ItemGroup>

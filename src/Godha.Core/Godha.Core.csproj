@@ -19,6 +19,7 @@
     <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Contracts.Crypto/Innvt.Framework.Contracts.Crypto.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(InnvtFrameworkMode)' != 'LocalSource'">
+    <PackageReference Include="Innvt.Framework.Contracts" />
     <PackageReference Include="Innvt.Framework.Contracts.Crypto" />
   </ItemGroup>
 </Project>

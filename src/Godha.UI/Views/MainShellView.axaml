@@ -12,8 +12,9 @@
     <Border Background="{DynamicResource GodhaOrbSlate}" IsHitTestVisible="False" />
     <Border Background="{DynamicResource GodhaOrbCrimson}" IsHitTestVisible="False" />
 
-    <!-- Canonical InnvtSpatialShell — ZERO local shell forks! -->
+    <!-- Canonical InnvtSpatialShell — ZERO local shell forks; hidden during First-Run Onboarding for Zero-Flash startup -->
     <fw:InnvtSpatialShell x:Name="SpatialShell"
+                          IsVisible="{Binding IsWorkspaceVisible}"
                           Margin="10"
                           AppName="Godha"
                           AppIconId="focus"
@@ -159,5 +160,111 @@
         </Grid>
       </fw:InnvtSpatialShell.MainContent>
     </fw:InnvtSpatialShell>
+
+    <!-- Wave 33 Shared Visual-First Championship Onboarding & WhatsApp-Style Backup Choice Host -->
+    <fw:InnvtOnboardingFlowHost x:Name="OnboardingHost"
+                                IsVisible="{Binding IsFirstRunOnboardingVisible}"
+                                AppDisplayName="Godha"
+                                Headline="{Binding OnboardingHeadline}"
+                                Subtitle="{Binding OnboardingSubtitle}"
+                                StoryItems="{Binding OnboardingStoryItems}"
+                                TermsSummary="{Binding OnboardingTermsSummary}"
+                                FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                DetectedLocations="{Binding DetectedBackupLocations}"
+                                SelectedBackupProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
+                                BackupCustomPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                SelectedBackupCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
+                                QuickStartTitle="Choose Your Starting Arena"
+                                QuickStartSubtitle="Jump right in — switch disciplines or backup settings anytime."
+                                FinishButtonText="Enter Godha Arena"
+                                IsSolid="{Binding IsSolidGlass}"
+                                CompleteCommand="{Binding CompleteOnboardingCommand}"
+                                BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}" />
+
+    <!-- Wave 33 Version-Gated "What's New" Overlay (Once per version bump, or re-opened from Settings) -->
+    <fw:InnvtWhatsNewDialog x:Name="WhatsNewOverlay"
+                            IsVisible="{Binding IsWhatsNewOverlayVisible}"
+                            AppDisplayName="Godha"
+                            Release="{Binding CurrentWhatsNewRelease}"
+                            IsSolid="{Binding IsSolidGlass}"
+                            ContinueCommand="{Binding DismissWhatsNewCommand}" />
+
+    <!-- Settings Re-Entry Overlay: Change Backup Destination & Run CNSA 2.0 Backup Anytime -->
+    <Border x:Name="BackupSettingsOverlay"
+            IsVisible="{Binding IsBackupSettingsOverlayVisible}"
+            Background="{DynamicResource InnvtOverlayBrush}">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Border Classes="godha-popover"
+                MaxWidth="660"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                Margin="16"
+                Padding="20">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2">
+                <TextBlock Text="CNSA 2.0 ENCRYPTED BACKUP DESTINATION" FontSize="10.5" FontWeight="Bold"
+                           Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                <TextBlock Text="Manage Backup Destination &amp; Schedule" FontSize="17" FontWeight="SemiBold" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                      Command="{Binding CloseBackupSettingsOverlayCommand}"
+                      AutomationProperties.Name="Close Backup Destination Settings"
+                      MinWidth="28" MinHeight="28" />
+            </Grid>
+            <fw:InnvtBackupPreferenceStep x:Name="SettingsBackupPreferenceStep"
+                                          DetectedLocations="{Binding DetectedBackupLocations}"
+                                          SelectedProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
+                                          CustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                          SelectedCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
+                                          ShowBackButton="False"
+                                          ContinueButtonText="Save &amp; Run CNSA 2.0 Backup"
+                                          SetupLaterButtonText="Keep on This Device"
+                                          BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}"
+                                          ContinueCommand="{Binding SaveBackupPreferenceAndRunPqcBackupCommand}"
+                                          SetupLaterCommand="{Binding ResetBackupToLocalOnlyCommand}" />
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Settings Re-Entry Overlay: Review Terms, Athlete Data & Fair-Play Privacy Anytime -->
+    <Border x:Name="TermsSettingsOverlay"
+            IsVisible="{Binding IsTermsSettingsOverlayVisible}"
+            Background="{DynamicResource InnvtOverlayBrush}">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Border Classes="godha-popover"
+                MaxWidth="620"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                Margin="16"
+                Padding="20">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2">
+                <TextBlock Text="TERMS, ATHLETE DATA &amp; FAIR-PLAY PRIVACY" FontSize="10.5" FontWeight="Bold"
+                           Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                <TextBlock Text="Godha User Agreement &amp; DPDP Minor Safeguards" FontSize="17" FontWeight="SemiBold" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                      Command="{Binding CloseTermsSettingsOverlayCommand}"
+                      AutomationProperties.Name="Close Terms and Fair-Play Privacy Dialog"
+                      MinWidth="28" MinHeight="28" />
+            </Grid>
+            <fw:InnvtExpandableAgreementCard x:Name="SettingsTermsCard"
+                                             SummaryText="{Binding OnboardingTermsSummary}"
+                                             FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                             IsExpanded="True" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="{Binding TermsAcceptanceSummary}" FontSize="11" Opacity="0.78"
+                         VerticalAlignment="Center" TextWrapping="Wrap" />
+              <Button Grid.Column="1" Classes="primary compact" Content="Done"
+                      Command="{Binding CloseTermsSettingsOverlayCommand}"
+                      AutomationProperties.Name="Done Reviewing Terms and Privacy" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+    </Border>
   </Grid>
 </UserControl>
