@@ -3,14 +3,50 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Mandatory transitive CVE pinning (CVE-2026-63569 BouncyCastle >= 2.7.0, CVE-2026-128145 Microsoft.Bcl.Cryptography >= 10.0.16) -->
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <_GodhaFrameworkRoot Condition="'$(InnvtFrameworkRoot)' != ''">$(InnvtFrameworkRoot)</_GodhaFrameworkRoot>
     <_GodhaFrameworkRoot Condition="'$(_GodhaFrameworkRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../Framework'))</_GodhaFrameworkRoot>
   </PropertyGroup>
   <Import Project="$(_GodhaFrameworkRoot)/eng/Packages.props"
           Condition="Exists('$(_GodhaFrameworkRoot)/eng/Packages.props')" />
-  <ItemGroup>
+  <!-- Enforce exact pinned versions & CVE-patched transitive pins in standalone OpenSource mode (no sibling Framework/) -->
+  <ItemGroup Condition="!Exists('$(_GodhaFrameworkRoot)/eng/Packages.props')">
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Innvt.Framework.Contracts" Version="0.1.0-alpha.1" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Crypto" Version="0.1.0-alpha.1" />
+    <PackageVersion Include="Avalonia" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Android" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.iOS" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.HarfBuzz" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.1.4" />
+    <PackageVersion Include="SkiaSharp" Version="[4.153.1]" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Android" Version="[4.153.1]" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.iOS" Version="[4.153.1]" />
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />
+    <PackageVersion Include="SQLitePCLRaw.core" Version="[3.0.6-innvt.owned2]" />
+    <PackageVersion Include="SQLitePCLRaw.provider.dynamic_cdecl" Version="3.0.5" />
+    <PackageVersion Include="SQLitePCLRaw.provider.internal" Version="3.0.5" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+  </ItemGroup>
+  <!-- Enforce minimum CVE-patched transitive pins & contracts versions in LocalSource mode -->
+  <ItemGroup Condition="Exists('$(_GodhaFrameworkRoot)/eng/Packages.props')">
+    <PackageVersion Update="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageVersion Update="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+    <PackageVersion Include="Innvt.Framework.Contracts"
+                    Version="$(InnvtContractsVersion)"
+                    Condition="'$(InnvtContractsVersion)' != ''" />
+    <PackageVersion Include="Innvt.Framework.Contracts"
+                    Version="0.1.0-alpha.1"
+                    Condition="'$(InnvtContractsVersion)' == ''" />
     <PackageVersion Include="Innvt.Framework.Contracts.Crypto"
                     Version="$(InnvtContractsVersion)"
                     Condition="'$(InnvtContractsVersion)' != ''" />
