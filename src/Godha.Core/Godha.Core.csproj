@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Godha Foundation contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Godha.Core</RootNamespace>
+    <AssemblyName>Godha.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../eng/packs/*.json" LogicalName="Godha.Core.Packs.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Godha.Core.Tests" />
+    <InternalsVisibleTo Include="Godha.Architecture.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(InnvtFrameworkMode)' == 'LocalSource'">
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Contracts/Innvt.Framework.Contracts.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Contracts.Crypto/Innvt.Framework.Contracts.Crypto.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(InnvtFrameworkMode)' != 'LocalSource'">
+    <PackageReference Include="Innvt.Framework.Contracts.Crypto" />
+  </ItemGroup>
+</Project>

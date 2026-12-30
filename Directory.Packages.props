@@ -1,0 +1,21 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Godha Foundation contributors. -->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <_GodhaFrameworkRoot Condition="'$(InnvtFrameworkRoot)' != ''">$(InnvtFrameworkRoot)</_GodhaFrameworkRoot>
+    <_GodhaFrameworkRoot Condition="'$(_GodhaFrameworkRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../Framework'))</_GodhaFrameworkRoot>
+  </PropertyGroup>
+  <Import Project="$(_GodhaFrameworkRoot)/eng/Packages.props"
+          Condition="Exists('$(_GodhaFrameworkRoot)/eng/Packages.props')" />
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Crypto"
+                    Version="$(InnvtContractsVersion)"
+                    Condition="'$(InnvtContractsVersion)' != ''" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Crypto"
+                    Version="0.1.0-alpha.1"
+                    Condition="'$(InnvtContractsVersion)' == ''" />
+  </ItemGroup>
+</Project>

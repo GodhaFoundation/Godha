@@ -1,0 +1,127 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Godha.UI.Views.ChampionshipFinalsView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="14" Margin="4,0,4,16">
+      <Border Classes="godha-card">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Text="P0.04.3 · ISSF 24-SHOT ELIMINATION FINALS  ·  STAGE 2 (SHOT 18 / 24)"
+                       FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+            <TextBlock Text="10m Air Rifle Junior Women — Live Elimination Ladder &amp; Jury Protest Desk"
+                       FontSize="18" FontWeight="SemiBold" />
+          </StackPanel>
+          <Border Grid.Column="1" Classes="godha-chip-crimson" VerticalAlignment="Center">
+            <TextBlock Text="PROTEST WINDOW: 06:42" FontSize="10.5" FontWeight="Bold"
+                       Foreground="{DynamicResource InnvtBrandReticleBrush}" />
+          </Border>
+        </Grid>
+      </Border>
+
+      <Grid ColumnDefinitions="*,320" ColumnSpacing="14">
+        <!-- Left: Top-8 Elimination Ladder -->
+        <Border Grid.Column="0" Classes="godha-card">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="Top-8 Finals Standings · Shots 1–18 (Next Cut: Rank #5)" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Classes="godha-chip-volt" VerticalAlignment="Center"><TextBlock Text="[U] ISSF-10M" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" /></Border>
+            </Grid>
+
+            <Border Classes="godha-card-crimson" Padding="10,6">
+              <TextBlock Text="▼  SHOT 18 ELIMINATION CUT LINE — RANK #5 IN CUT DANGER (AUTOMATIC 1-SHOT SHOOT-OFF ON EXACT TIE)"
+                         FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandReticleBrush}" TextWrapping="Wrap" />
+            </Border>
+
+            <Grid ColumnDefinitions="28,*,46,46,44,58,136" ColumnSpacing="6" Margin="12,2,12,0">
+              <TextBlock Grid.Column="0" Text="RK" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+              <TextBlock Grid.Column="1" Text="ATHLETE" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+              <TextBlock Grid.Column="2" Text="S1" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+              <TextBlock Grid.Column="3" Text="S2" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+              <TextBlock Grid.Column="4" Text="LAST" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+              <TextBlock Grid.Column="5" Text="TOTAL" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+              <TextBlock Grid.Column="6" Text="STATUS" FontSize="9.5" FontWeight="Bold" Opacity="0.60" />
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding FinalsLadder}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="godha-card-compact" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="28,*,46,46,44,58,136" ColumnSpacing="6">
+                      <TextBlock Grid.Column="0" Text="{Binding Rank, StringFormat='#{0}'}" FontSize="12" FontWeight="Bold"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                      <TextBlock Grid.Column="1" Text="{Binding AthleteName}" FontSize="12" FontWeight="SemiBold"
+                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="2" Text="{Binding Stage1Series1Display}" FontSize="11.5" Opacity="0.80" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding Stage1Series2Display}" FontSize="11.5" Opacity="0.80" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="4" Text="{Binding LastShotDisplay}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="5" Text="{Binding TotalDisplay}" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="6" Text="{Binding StatusLabel}" FontSize="10.5" FontWeight="Bold"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- Right: Jury Protest & Dual-Key Official Ratification -->
+        <StackPanel Grid.Column="1" Spacing="12">
+          <Border Classes="godha-card-crimson">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Text="Active Jury Protest" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="godha-chip-crimson"><TextBlock Text="{Binding ActiveProtestBadge}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandReticleBrush}" /></Border>
+              </Grid>
+              <TextBlock Text="{Binding ActiveProtestDescription}"
+                         FontSize="11.5" Opacity="0.85" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Grid.Column="0" Classes="subtle compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Content="Dismiss"
+                        Command="{Binding DismissActiveProtestCommand}"
+                        IsEnabled="{Binding HasOpenProtest}"
+                        AutomationProperties.Name="Dismiss Open Jury Protest" />
+                <Button Grid.Column="1" Classes="primary compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Content="Uphold (+0.1)"
+                        Command="{Binding UpholdActiveProtestCommand}"
+                        IsEnabled="{Binding HasOpenProtest}"
+                        AutomationProperties.Name="Uphold Open Jury Protest and Append Immutable Supersedes Shot" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="godha-card-verified">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Dual-Key Official Ratification [T]" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="Match results lock into MemKernel [T] and unlock Folium W3C VC export strictly after zero open protests and 2 distinct officer signatures."
+                         FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+              <Border Classes="godha-card-compact">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="SIGNER 1 · CHIEF RANGE OFFICER" FontSize="9.5" FontWeight="Bold" Opacity="0.72" />
+                  <TextBlock Text="Subedar (Retd.) Harpreet Singh · CRO-IN-209" FontSize="12" FontWeight="SemiBold" />
+                  <TextBlock Text="SIGNED · Verified Local Key" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource GodhaVerifiedBrush}" />
+                </StackPanel>
+              </Border>
+              <Border Classes="godha-card-compact">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="SIGNER 2 · RTS JURY CHAIR" FontSize="9.5" FontWeight="Bold" Opacity="0.72" />
+                  <TextBlock Text="Dr. Arvind Kulkarni · JURY-KER-014" FontSize="12" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding JurySignerStatusText}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource GodhaWarningBrush}" />
+                </StackPanel>
+              </Border>
+              <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Content="Co-Sign &amp; Ratify Official [T]"
+                      Command="{Binding RatifyOfficialMatchCommand}"
+                      IsEnabled="{Binding CanRatifyMatch}"
+                      AutomationProperties.Name="Co-Sign as RTS Jury Chair and Ratify Official Match" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

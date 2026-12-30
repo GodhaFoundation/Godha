@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Godha.UI.Tests</RootNamespace>
+    <AssemblyName>Godha.UI.Tests</AssemblyName>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">osx-arm64</RuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Godha.Core/Godha.Core.csproj" />
+    <ProjectReference Include="../../src/Godha.UI/Godha.UI.csproj" />
+    <ProjectReference Include="../../src/Godha.Desktop/Godha.Desktop.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Avalonia/Innvt.Framework.Avalonia.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

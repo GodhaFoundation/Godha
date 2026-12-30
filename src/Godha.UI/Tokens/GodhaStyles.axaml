@@ -1,0 +1,110 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Styles xmlns="https://github.com/avaloniaui">
+  <!-- Unified Spatial Glassmorphism v3 — Stadium Glass Cards & Architectural 6px Badges -->
+  <Style Selector="Border.godha-card">
+    <Setter Property="Background" Value="{DynamicResource GodhaCardFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style Selector="Border.godha-card-compact">
+    <Setter Property="Background" Value="{DynamicResource GodhaCardElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="12" />
+  </Style>
+  <Style Selector="Border.godha-card-volt">
+    <Setter Property="Background" Value="{DynamicResource InnvtAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.godha-card-crimson">
+    <Setter Property="Background" Value="{DynamicResource InnvtBrandReticleSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtBrandReticleBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.godha-card-verified">
+    <Setter Property="Background" Value="{DynamicResource GodhaVerifiedSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaVerifiedBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.godha-card-folium">
+    <Setter Property="Background" Value="{DynamicResource GodhaFoliumTealSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaFoliumTealBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.godha-chip">
+    <Setter Property="Background" Value="{DynamicResource GodhaSubtleChipBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.godha-chip-volt">
+    <Setter Property="Background" Value="{DynamicResource InnvtAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.godha-chip-crimson">
+    <Setter Property="Background" Value="{DynamicResource InnvtBrandReticleSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtBrandReticleBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.godha-chip-verified">
+    <Setter Property="Background" Value="{DynamicResource GodhaVerifiedSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaVerifiedBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.godha-chip-warning">
+    <Setter Property="Background" Value="{DynamicResource GodhaWarningSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaWarningBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.godha-popover">
+    <Setter Property="Background" Value="{DynamicResource GodhaPopoverGlassBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1.2" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="18" />
+    <Setter Property="BoxShadow" Value="{DynamicResource InnvtCardShadow}" />
+  </Style>
+  <Style Selector="Button.godha-tile-btn">
+    <Setter Property="Background" Value="{DynamicResource GodhaCardFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GodhaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.godha-tile-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GodhaCardElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+  </Style>
+  <Style Selector="Button.godha-tile-btn:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+</Styles>

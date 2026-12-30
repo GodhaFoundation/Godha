@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Godha.Core.Tests</RootNamespace>
+    <AssemblyName>Godha.Core.Tests</AssemblyName>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">osx-arm64</RuntimeIdentifier>
+  </PropertyGroup>
+  <Import Project="$(InnvtFrameworkRoot)/eng/SqlCipher.Native.targets" />
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Godha.Core/Godha.Core.csproj" />
+    <ProjectReference Include="../../src/Godha.Infrastructure/Godha.Infrastructure.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.AI.Abstractions/Innvt.Framework.AI.Abstractions.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.AI.Ava/Innvt.Framework.AI.Ava.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

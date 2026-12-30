@@ -1,0 +1,41 @@
+name: godha
+base: core24
+version: '0.1.0'
+summary: Local-first sports training centre, biomechanics lab & precision championship OS
+description: |
+  Godha (com.godha.app) unites physical Sports Training Centres,
+  on-device AI biomechanics coaching across 22 Indian languages, Escores-grade
+  ISSF/NRAI decimal 10.9 target telemetry & 24-shot finals elimination brackets,
+  and Folium-compatible verifiable athletic credentials — 100% offline locally
+  via Ava Core + MemKernel (U > T > A) and AES-256 SQLCipher.
+
+grade: devel
+confinement: strict
+
+architectures:
+  - build-on: [amd64]
+    build-for: [amd64]
+  - build-on: [arm64]
+    build-for: [arm64]
+
+apps:
+  godha:
+    command: bin/Godha.Desktop
+    extensions: [gnome]
+    plugs:
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+      - home
+      - network
+      - audio-playback
+      - audio-record
+
+parts:
+  godha-app:
+    plugin: dump
+    source: .artifacts-snap/publish-linux
+    organize:
+      '*': bin/

@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Godha.Desktop</RootNamespace>
+    <AssemblyName>Godha.Desktop</AssemblyName>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">osx-arm64</RuntimeIdentifier>
+    <ApplicationId>com.godha.app</ApplicationId>
+    <AppHostDotNetSearch>AppLocal</AppHostDotNetSearch>
+  </PropertyGroup>
+  <Import Project="$(InnvtFrameworkRoot)/eng/SqlCipher.Native.targets"
+          Condition="'$(GodhaCrossStageWithoutNativeSqlCipher)' != 'true' Or '$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == 'osx-x64'" />
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Godha.Core/Godha.Core.csproj" />
+    <ProjectReference Include="../Godha.Infrastructure/Godha.Infrastructure.csproj" />
+    <ProjectReference Include="../Godha.UI/Godha.UI.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Avalonia/Innvt.Framework.Avalonia.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Avalonia.Desktop/Innvt.Framework.Avalonia.Desktop.csproj" />
+  </ItemGroup>
+</Project>

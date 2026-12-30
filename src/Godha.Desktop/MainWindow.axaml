@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Godha.UI.Views"
+        xmlns:vm="using:Godha.UI.ViewModels"
+        x:Class="Godha.Desktop.MainWindow"
+        x:DataType="vm:GodhaShellViewModel"
+        Title="Godha — Achieve Beyond Your Imagination"
+        Width="1280"
+        Height="800"
+        MinWidth="380"
+        MinHeight="600"
+        RequestedThemeVariant="{Binding ActiveTheme}">
+  <views:MainShellView />
+</Window>

@@ -1,0 +1,95 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Godha.UI.Controls"
+             x:Class="Godha.UI.Views.PerformanceLabView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="14" Margin="4,0,4,16">
+      <Border Classes="godha-card">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="3">
+            <TextBlock Text="P0.04.2 · ATHLETE TELEMETRY &amp; ON-DEVICE AVA CORE BIOMECHANICS"
+                       FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+            <TextBlock Text="Ananya Nair (17 · 10m Air Rifle Junior)  ·  Season PB 631.4 (48x)"
+                       FontSize="18" FontWeight="SemiBold" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Classes="godha-chip-verified"><TextBlock Text="{Binding ActiveAcwr.AcwrDisplay, StringFormat='ACWR {0}'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GodhaVerifiedBrush}" /></Border>
+            <Border Classes="godha-chip-volt"><TextBlock Text="ZERO CLOUD VIDEO" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" /></Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Grid ColumnDefinitions="*,390" ColumnSpacing="14">
+        <StackPanel Grid.Column="0" Spacing="12">
+          <Border Classes="godha-card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="28-Day ACWR Workload Corridor (0.80–1.30 Optimal · &gt;1.50 Overload)"
+                           FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                  <Button Classes="subtle compact" Content="+120 Load"
+                          Command="{Binding SimulateWorkloadSpikeCommand}"
+                          AutomationProperties.Name="Simulate 120-Unit Acute Training Load Spike" />
+                  <Button Classes="subtle compact" Content="Reset 1.08"
+                          Command="{Binding ResetOptimalWorkloadCommand}"
+                          AutomationProperties.Name="Reset Athlete Workload to Optimal 1.08 ACWR" />
+                </StackPanel>
+              </Grid>
+              <controls:AcwrTelemetryChartControl Height="170"
+                                                  CurrentAcwrRatio="{Binding ActiveAcwrNumeric}"
+                                                  IsLightSurface="{Binding IsLightTheme}" />
+              <TextBlock Text="{Binding ActiveAcwr.ZoneLabel}" FontSize="11.5" FontWeight="Bold"
+                         Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+              <TextBlock Text="{Binding ActiveAcwr.AdvisoryGuidance}" FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="godha-card-volt">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding ActiveCoachingAudio.LanguageNativeName, StringFormat='Spoken Coaching Audio · {0}'}" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="1" Text="{Binding ActiveCoachingAudio.EngineLabel}" FontSize="10.5" FontWeight="Bold"
+                           Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+              </Grid>
+              <TextBlock Text="{Binding ActiveCoachingAudio.SpokenText}" FontSize="12.5" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Classes="subtle compact" Content="മലയാളം" Command="{Binding SelectLanguageCommand}" CommandParameter="ml-IN"
+                        AutomationProperties.Name="Switch Coaching Audio to Malayalam" />
+                <Button Classes="subtle compact" Content="English" Command="{Binding SelectLanguageCommand}" CommandParameter="en-IN"
+                        AutomationProperties.Name="Switch Coaching Audio to English" />
+                <Button Classes="subtle compact" Content="हिन्दी" Command="{Binding SelectLanguageCommand}" CommandParameter="hi-IN"
+                        AutomationProperties.Name="Switch Coaching Audio to Hindi" />
+                <Button Classes="subtle compact" Content="اردو (RTL)" Command="{Binding SelectLanguageCommand}" CommandParameter="ur-IN"
+                        AutomationProperties.Name="Switch Coaching Audio to Urdu Right-to-Left" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <Border Grid.Column="1" Classes="godha-card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Ava Core Biomechanics Cues" FontSize="14" FontWeight="SemiBold" />
+              <Border Grid.Column="1" Classes="godha-chip"><TextBlock Text="[A] AI ADVISORY" FontSize="9.5" FontWeight="Bold" /></Border>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding CoachingCues}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="godha-card-compact" Margin="0,0,0,8">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                      <TextBlock Text="{Binding Observation}" FontSize="11.5" Opacity="0.84" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding DrillRecommendation}" FontSize="11" Opacity="0.72" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

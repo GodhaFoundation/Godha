@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Godha.Core/Godha.Core.csproj" />
+    <Project Path="src/Godha.Infrastructure/Godha.Infrastructure.csproj" />
+    <Project Path="src/Godha.UI/Godha.UI.csproj" />
+    <Project Path="src/Godha.Desktop/Godha.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Godha.Architecture.Tests/Godha.Architecture.Tests.csproj" />
+    <Project Path="tests/Godha.Core.Tests/Godha.Core.Tests.csproj" />
+    <Project Path="tests/Godha.UI.Tests/Godha.UI.Tests.csproj" />
+  </Folder>
+</Solution>

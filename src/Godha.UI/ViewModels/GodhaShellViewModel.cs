@@ -1,0 +1,896 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 Godha / Innvt contributors.
+
+using System.Collections.ObjectModel;
+using Avalonia.Collections;
+using Avalonia.Media;
+using Avalonia.Styling;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Innvt.Framework.Avalonia.Controls;
+using Godha.Core.Domain;
+using Godha.Core.Services;
+using Godha.Infrastructure.Memory;
+
+namespace Godha.UI.ViewModels;
+
+public sealed record QuickSearchMatch(
+    string Title,
+    string Subtitle,
+    string CategoryBadge,
+    string TargetSectionId);
+
+public partial class GodhaShellViewModel : ObservableObject, IDisposable
+{
+    private const string DefaultPuliyanmakkalOrigin = "https://puliyanmakkalshotokankarate.org";
+    private const string SampleMinorCertCode = "PSK-2026-KYU1-0042";
+    private static readonly DateOnly SampleArenaToday = new(2026, 12, 29);
+    private static readonly string[] LanguageCycleOrder = ["ml-IN", "en-IN", "hi-IN", "ur-IN"];
+
+    private readonly SportRulePackRegistry _packRegistry = new();
+    private readonly EscoresChampionshipEngine _championshipEngine;
+    private readonly TrainingCentreAndPerformanceService _centreService = new();
+    private readonly GodhaMemKernelService _memKernel;
+    private readonly GodhaConnectService _connectService;
+    private readonly string _connectPublishableKey;
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly List<QuickSearchMatch> _quickSearchCatalog = [];
+
+    private MatchRatificationManifest? _ratifiedManifest;
+    private int _acuteLoadUnits = 620;
+    private int _malfunctionCounter;
+    private int _protestCounter = 4;
+    private bool _disposed;
+
+    [ObservableProperty] private string _activeNavId = "home";
+    [ObservableProperty] private string _activeSectionTitle = "Command Home";
+    [ObservableProperty] private string _activeDisciplineContext = "10m Air Rifle · ISSF AR60";
+    [ObservableProperty] private ThemeVariant _activeTheme = ThemeVariant.Dark;
+    [ObservableProperty] private bool _isSolidGlass;
+    [ObservableProperty] private bool _showSimulatedTrafficLights = true;
+    [ObservableProperty] private bool _isCompactViewport;
+    [ObservableProperty] private bool _isTabletSplitViewport;
+
+    [ObservableProperty] private bool _isAskAvaOpen;
+    [ObservableProperty] private bool _isQuickSearchOpen;
+    [ObservableProperty] private bool _isSettingsActive;
+
+    [ObservableProperty] private string _quickSearchQuery = string.Empty;
+    [ObservableProperty] private string _activeRulePackId = SportRulePackRegistry.Issf10mPackId;
+    [ObservableProperty] private string _activeLanguageCode = "ml-IN";
+    [ObservableProperty] private string _activeLanguageDisplay = "മലയാളം · ML";
+    [ObservableProperty] private FlowDirection _activeFlowDirection = FlowDirection.LeftToRight;
+
+    [ObservableProperty] private string _askAvaPrompt = string.Empty;
+    [ObservableProperty] private string _askAvaResponse =
+        "Ask any training, periodization, or ISSF rule question locally offline. Ratified official scores [T] and federation rules [U] stay isolated from AI coaching insights [A] via MemKernel U > T > A.";
+
+    [ObservableProperty] private string _latestShotDisplay = "10.9 X";
+    [ObservableProperty] private string _latestShotCoords = "DX: +0.12mm   DY: -0.09mm   MPI: +0.20mm   R50: 1.42mm";
+    [ObservableProperty] private string _leaderBannerSummary = "TOTAL 631.4 · 48x · RANK #1";
+    [ObservableProperty] private string _leaderLiveTelemetryHeadline = "Lane 04 · Ananya Nair — Shot 60: 10.9 X  (Total 631.4 · 48x)";
+    [ObservableProperty] private string _leaderSeriesSummary = "Qual Rank #1 · Series 105.4 / 105.1 / 104.8 / 105.6 / 105.2 / 105.3 · Dual-Key Ready";
+    [ObservableProperty] private string _series1Display = "105.4";
+    [ObservableProperty] private string _series2Display = "105.1";
+    [ObservableProperty] private string _series3Display = "104.8";
+    [ObservableProperty] private string _series4Display = "105.6";
+    [ObservableProperty] private string _series5Display = "105.2";
+    [ObservableProperty] private string _series6Display = "105.3";
+    [ObservableProperty] private string _rangeOfficerStatusNote = "Relay 1 LIVE · EST Lane 04 synchronized · Zero silent edits enforced.";
+
+    [ObservableProperty] private string _ledgerIntegrityBadge = "SHA-256 CHAIN INTACT · 240/240 EVENTS · OFFLINE";
+    [ObservableProperty] private string _protestStatusSummary = "Protest #P-04 OPEN (Lane 06 · ISSF 6.17.4) — Awaiting Jury Adjudication";
+    [ObservableProperty] private string _activeProtestBadge = "OPEN · ISSF 6.17.4";
+    [ObservableProperty] private string _activeProtestDescription =
+        "Athlete: Riya Patel (Lane 06) · Shot #18 Gauge Verification\nFrozen Ledger Tip Snapshot Preserved · Upholding appends immutable SUPERSEDES record.";
+    [ObservableProperty] private bool _hasOpenProtest = true;
+    [ObservableProperty] private bool _isMatchRatified;
+    [ObservableProperty] private string _jurySignerStatusText = "AWAITING #P-04 RULING";
+
+    [ObservableProperty] private string _facilityBookingFeedback =
+        "Zero double-booking enforced locally · Cylinder #CYL-14 automatically locked (hydro-test expired).";
+
+    [ObservableProperty] private string _foliumExportStatus =
+        "Dual-Signed W3C VC 2.0 Ready · Resolve #P-04 & Co-Sign on Championships Desk to mint proof.";
+    [ObservableProperty] private string _memKernelGuardStatus =
+        "MemKernel U > T > A active · Click self-test to verify [A] coaching notes cannot mutate [T] ratified scores.";
+
+    [ObservableProperty] private string _connectCertificateQuery = SampleMinorCertCode;
+    [ObservableProperty] private string _connectVerificationSummary =
+        "Flagship Partner #1: Puliyanmakkal Shotokan Karate (puliyanmakkal-shotokan) · Enter exact certificate code to verify DPDP <18 InitialsOnly proof.";
+
+    [ObservableProperty] private AcwrWorkloadEvaluation _activeAcwr;
+    [ObservableProperty] private double _activeAcwrNumeric = 1.08;
+    [ObservableProperty] private CoachingAudioScript _activeCoachingAudio;
+    [ObservableProperty] private IReadOnlyList<ScoreLedgerEvent> _ananyaLaneShots = [];
+
+    public AvaloniaList<SpatialNavItem> PrimaryNavItems { get; } = [];
+    public AvaloniaList<SpatialCollectionItem> CollectionItems { get; } = [];
+    public ObservableCollection<QuickSearchMatch> QuickSearchResults { get; } = [];
+    public ObservableCollection<QualificationStanding> QualificationStandings { get; } = [];
+    public ObservableCollection<FinalsEliminationEntry> FinalsLadder { get; } = [];
+    public ObservableCollection<PeriodizationPhase> MacrocyclePhases { get; } = [];
+    public ObservableCollection<EquipmentAssetRecord> EquipmentLedger { get; } = [];
+    public ObservableCollection<BiomechanicsCoachingCue> CoachingCues { get; } = [];
+    public ObservableCollection<SportRulePack> InstalledRulePacks { get; } = [];
+    public ObservableCollection<SportLanguageDescriptor> AvailableLanguages { get; } = [];
+
+    public GodhaShellViewModel()
+    {
+        var issfPack = _packRegistry.GetIssf10mPack();
+        _championshipEngine = GodhaSampleArenaData.CreateSampleLiveChampionshipEngine(issfPack);
+        _championshipEngine.AddOfficerSignature(new OfficerSignature(
+            "ChiefRangeOfficer",
+            "CRO-IN-209",
+            "Subedar (Retd.) Harpreet Singh",
+            "key-cro-01",
+            "a1b2c3d4e5f6",
+            new DateTimeOffset(2026, 12, 28, 10, 15, 0, TimeSpan.Zero)));
+
+        _memKernel = GodhaMemKernelService.CreateDefault();
+        (_connectService, _connectPublishableKey, _, _) = GodhaConnectService.CreatePuliyanmakkalSampleService();
+        SeedConnectSampleCredentials();
+
+        var ct = _lifetimeCts.Token;
+        _ = SeedInitialMemKernelAsync(issfPack, ct);
+
+        _activeAcwr = ComputeAcwrEvaluation(_acuteLoadUnits);
+        _activeCoachingAudio = GodhaSampleArenaData.CreateSampleCoachingAudio(ActiveLanguageCode);
+
+        SeedEquipmentAndPhases();
+        RefreshTelemetryViews();
+        InitializeNavigation();
+        LoadRulePacksAndLanguages();
+        BuildQuickSearchCatalog();
+        FilterQuickSearch(string.Empty);
+    }
+
+    public bool IsCommandHomeVisible => ActiveNavId == "home";
+    public bool IsTrainingCentreVisible => ActiveNavId == "centre";
+    public bool IsEscoresRangeVisible => ActiveNavId == "range";
+    public bool IsChampionshipsVisible => ActiveNavId == "championships";
+    public bool IsPerformanceLabVisible => ActiveNavId == "lab";
+    public bool IsVaultOrSettingsVisible => ActiveNavId == "vault" || ActiveNavId == "settings";
+
+    public bool IsLightTheme => ActiveTheme == ThemeVariant.Light;
+    public string ThemeToggleLabel => ActiveTheme == ThemeVariant.Dark ? "Light" : "Dark";
+    public string GlassModeLabel => IsSolidGlass ? "Glass: Solid" : "Glass: Frosted";
+    public bool CanRatifyMatch => !HasOpenProtest && !IsMatchRatified;
+    public MatchLifecycleState MatchLifecycleState => _championshipEngine.LifecycleState;
+
+    partial void OnQuickSearchQueryChanged(string value) => FilterQuickSearch(value);
+
+    public void SelectSection(string sectionId)
+    {
+        if (string.IsNullOrWhiteSpace(sectionId))
+            return;
+
+        ActiveNavId = sectionId.ToLowerInvariant();
+        IsSettingsActive = ActiveNavId == "settings";
+        IsQuickSearchOpen = false;
+        ActiveSectionTitle = ActiveNavId switch
+        {
+            "home" => "Command Home",
+            "centre" => "Training Centre",
+            "range" => "Escores Range · 10.9",
+            "championships" => "Championships · Finals",
+            "lab" => "Performance Lab",
+            "vault" => "Verified Vault & Connect",
+            "settings" => "Vault & Settings",
+            _ => "Command Home",
+        };
+
+        foreach (var item in PrimaryNavItems)
+            item.IsActive = string.Equals(item.Id, ActiveNavId, StringComparison.OrdinalIgnoreCase);
+
+        RaiseVisibilityChanged();
+    }
+
+    public void SelectDiscipline(string disciplineId)
+    {
+        if (string.IsNullOrWhiteSpace(disciplineId))
+            return;
+
+        switch (disciplineId.ToLowerInvariant())
+        {
+            case "rifle10m":
+                ActiveDisciplineContext = "10m Air Rifle · Range A (ISSF AR60)";
+                SelectSection("range");
+                break;
+            case "pistol10m":
+                ActiveDisciplineContext = "10m Air Pistol · Range B (ISSF AP60)";
+                SelectSection("range");
+                break;
+            case "athletics":
+                ActiveDisciplineContext = "Athletics · 400m Track & Splits";
+                SelectSection("centre");
+                break;
+            case "kalari":
+                ActiveDisciplineContext = "Kalaripayattu · Traditional Kalari Pit";
+                SelectSection("centre");
+                break;
+            case "shotokan":
+                ActiveDisciplineContext = "Shotokan Karate · Puliyanmakkal Godha Connect";
+                SelectSection("vault");
+                break;
+            default:
+                SelectSection("range");
+                break;
+        }
+    }
+
+    [RelayCommand]
+    public void SelectLanguage(string languageCode)
+    {
+        var pack = _packRegistry.GetIssf10mPack();
+        var lang = pack.Languages.FirstOrDefault(l => string.Equals(l.Code, languageCode, StringComparison.OrdinalIgnoreCase))
+            ?? pack.Languages[0];
+
+        ActiveLanguageCode = lang.Code;
+        ActiveLanguageDisplay = $"{lang.NativeName} · {lang.Code[..2].ToUpperInvariant()}";
+        ActiveFlowDirection = lang.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        ActiveCoachingAudio = GodhaSampleArenaData.CreateSampleCoachingAudio(lang.Code);
+    }
+
+    [RelayCommand]
+    private void CycleCoachingLanguage()
+    {
+        var idx = Array.FindIndex(LanguageCycleOrder, c => string.Equals(c, ActiveLanguageCode, StringComparison.OrdinalIgnoreCase));
+        var nextCode = LanguageCycleOrder[(idx + 1) % LanguageCycleOrder.Length];
+        SelectLanguage(nextCode);
+    }
+
+    [RelayCommand]
+    private void ToggleTheme()
+    {
+        ActiveTheme = ActiveTheme == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+        OnPropertyChanged(nameof(ThemeToggleLabel));
+        OnPropertyChanged(nameof(IsLightTheme));
+    }
+
+    [RelayCommand]
+    private void ToggleGlassMode()
+    {
+        IsSolidGlass = !IsSolidGlass;
+        OnPropertyChanged(nameof(GlassModeLabel));
+    }
+
+    [RelayCommand]
+    private void ToggleAskAva()
+    {
+        IsAskAvaOpen = !IsAskAvaOpen;
+        if (IsAskAvaOpen)
+            IsQuickSearchOpen = false;
+    }
+
+    [RelayCommand]
+    private void ToggleQuickSearch()
+    {
+        IsQuickSearchOpen = !IsQuickSearchOpen;
+        if (IsQuickSearchOpen)
+        {
+            IsAskAvaOpen = false;
+            FilterQuickSearch(QuickSearchQuery);
+        }
+    }
+
+    [RelayCommand]
+    private void ExecuteQuickSearchMatch(QuickSearchMatch? match)
+    {
+        var target = match ?? QuickSearchResults.FirstOrDefault();
+        if (target is null)
+            return;
+
+        QuickSearchQuery = string.Empty;
+        IsQuickSearchOpen = false;
+        SelectSection(target.TargetSectionId);
+    }
+
+    [RelayCommand]
+    private void OpenRangeDesk() => SelectSection("range");
+
+    [RelayCommand]
+    private void OpenTrainingCentre() => SelectSection("centre");
+
+    [RelayCommand]
+    private void OpenChampionships() => SelectSection("championships");
+
+    [RelayCommand]
+    private void OpenPerformanceLab() => SelectSection("lab");
+
+    [RelayCommand]
+    private void OpenVerifiedVault() => SelectSection("vault");
+
+    [RelayCommand]
+    private void OpenSettings() => SelectSection("settings");
+
+    [RelayCommand]
+    private void CloseActiveOverlay()
+    {
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+    }
+
+    [RelayCommand]
+    private void RecordQuickTenPointNineShot()
+    {
+        if (_championshipEngine.LifecycleState == MatchLifecycleState.RatifiedOfficial)
+        {
+            RangeOfficerStatusNote = "Ledger locked (RATIFIED_OFFICIAL [T]) — additional shots are prohibited after dual-key ratification.";
+            return;
+        }
+
+        var nextSeq = AnanyaLaneShots.Count + 1;
+        var ev = _championshipEngine.AppendShot(
+            matchId: GodhaSampleArenaData.SampleMatchId,
+            relayId: "R1",
+            laneNumber: 4,
+            athleteId: "KER-1042",
+            sequenceNumber: nextSeq,
+            scoreTenths: 109,
+            isInnerTen: true,
+            xMicrometers: 85,
+            yMicrometers: -60,
+            sourceKind: ScoreEventSourceKind.ManualRangeOfficer,
+            actorId: "CRO-IN-209");
+
+        LatestShotDisplay = ev.FormattedScore;
+        LatestShotCoords = $"DX: +0.09mm   DY: -0.06mm   Shot #{nextSeq}   SHA256:{ev.EntryHashHex[..10]}";
+        RangeOfficerStatusNote = $"Appended immutable Shot #{nextSeq} (10.9 X) to SHA-256 chain (tip {ev.EntryHashHex[..12]}…).";
+        RefreshTelemetryViews();
+    }
+
+    [RelayCommand]
+    private void LogMalfunction()
+    {
+        _malfunctionCounter++;
+        RangeOfficerStatusNote =
+            $"Malfunction #{_malfunctionCounter:D2} logged (ISSF 6.13 · Lane 04 · CRO-IN-209) — Allowable refire time +2m; official shot ledger untouched.";
+    }
+
+    [RelayCommand]
+    private void OpenNewProtest()
+    {
+        if (_championshipEngine.LifecycleState == MatchLifecycleState.RatifiedOfficial)
+        {
+            RangeOfficerStatusNote = "Cannot open protest: match is already RATIFIED_OFFICIAL [T].";
+            return;
+        }
+
+        if (HasOpenProtest)
+        {
+            RangeOfficerStatusNote = "Active protest #P-04 is already OPEN — routing to Championships Jury Desk.";
+            SelectSection("championships");
+            return;
+        }
+
+        var latest = AnanyaLaneShots.LastOrDefault();
+        if (latest is null)
+            return;
+
+        _protestCounter++;
+        var protestId = $"P-{_protestCounter:D2}";
+        _championshipEngine.OpenProtest(
+            protestId: protestId,
+            matchId: GodhaSampleArenaData.SampleMatchId,
+            athleteId: latest.AthleteId,
+            laneNumber: latest.LaneNumber,
+            contestedEventId: latest.EventId,
+            ruleClause: "ISSF 6.17.4",
+            claimedSummary: $"Range Officer verification protest on Shot #{latest.SequenceNumber} ({latest.FormattedScore}).");
+
+        SyncProtestAndRatificationState();
+        RangeOfficerStatusNote = $"Opened Jury Protest #{protestId} (ISSF 6.17.4) with frozen chain tip snapshot.";
+    }
+
+    [RelayCommand]
+    private void DismissActiveProtest()
+    {
+        var open = _championshipEngine.Protests.FirstOrDefault(p => p.Status == JuryProtestStatus.Open);
+        if (open is null)
+            return;
+
+        _championshipEngine.ResolveProtest(
+            open.ProtestId,
+            uphold: false,
+            adjudicatorId: "JURY-KER-014",
+            resolutionNote: "EST optical calibration gauge confirmed original shot value.");
+
+        SyncProtestAndRatificationState();
+        RefreshTelemetryViews();
+    }
+
+    [RelayCommand]
+    private void UpholdActiveProtest()
+    {
+        var open = _championshipEngine.Protests.FirstOrDefault(p => p.Status == JuryProtestStatus.Open);
+        if (open is null)
+            return;
+
+        var contested = _championshipEngine.Events.First(e => string.Equals(e.EventId, open.ContestedEventId, StringComparison.Ordinal));
+        var adjusted = Math.Min(109, contested.ScoreTenths + 1);
+        _championshipEngine.ResolveProtest(
+            open.ProtestId,
+            uphold: true,
+            adjudicatorId: "JURY-KER-014",
+            resolutionNote: $"Jury upheld gauge challenge (+0.1 to {new FixedPointTenths(adjusted)}); immutable SUPERSEDES event appended.",
+            adjustedScoreTenths: adjusted,
+            adjustedInnerTen: adjusted >= 102);
+
+        SyncProtestAndRatificationState();
+        RefreshTelemetryViews();
+    }
+
+    [RelayCommand]
+    private void RatifyOfficialMatch()
+    {
+        if (IsMatchRatified)
+            return;
+
+        if (_championshipEngine.Protests.Any(p => p.Status == JuryProtestStatus.Open))
+        {
+            JurySignerStatusText = "BLOCKED: RESOLVE OPEN PROTEST FIRST";
+            return;
+        }
+
+        if (!_championshipEngine.Signatures.Any(s => string.Equals(s.OfficerId, "JURY-KER-014", StringComparison.OrdinalIgnoreCase)))
+        {
+            _championshipEngine.AddOfficerSignature(new OfficerSignature(
+                "RtsJuryChair",
+                "JURY-KER-014",
+                "Dr. Arvind Kulkarni",
+                "key-jury-02",
+                "d4e5f6a7b8c9",
+                DateTimeOffset.UtcNow));
+        }
+
+        _ratifiedManifest = _championshipEngine.RatifyMatch(
+            GodhaSampleArenaData.SampleMatchId,
+            GodhaSampleArenaData.SampleChampionshipName,
+            "10m Air Rifle Junior",
+            GodhaSampleArenaData.SampleVenue);
+
+        _ = RecordRatifiedManifestAsync(_ratifiedManifest, _lifetimeCts.Token);
+        SyncProtestAndRatificationState();
+        FoliumExportStatus =
+            $"Match RATIFIED_OFFICIAL [T] (Root {_ratifiedManifest.ScoreLedgerRootSha256Hex[..12]}…) · Ready to mint & verify W3C VC 2.0.";
+    }
+
+    [RelayCommand]
+    private void ExportAndVerifyFoliumCredential()
+    {
+        var winner = QualificationStandings.FirstOrDefault();
+        if (winner is null)
+            return;
+
+        var manifest = _ratifiedManifest ?? new MatchRatificationManifest(
+            MatchId: GodhaSampleArenaData.SampleMatchId,
+            ChampionshipName: GodhaSampleArenaData.SampleChampionshipName,
+            Category: "10m Air Rifle Junior",
+            Venue: GodhaSampleArenaData.SampleVenue,
+            RulePackId: _championshipEngine.RulePack.PackId,
+            RulePackSha256Hex: _championshipEngine.RulePack.PackSha256Hex,
+            LifecycleState: _championshipEngine.LifecycleState,
+            ScoreLedgerRootSha256Hex: _championshipEngine.CurrentChainTipHashHex,
+            VerifiedEventCount: _championshipEngine.Events.Count,
+            OfficerSignatures: [.. _championshipEngine.Signatures],
+            RatifiedAtUtc: DateTimeOffset.UtcNow);
+
+        var export = FoliumCredentialBridgeService.ExportVerifiedAchievement(
+            manifest,
+            winner,
+            finalsTotalTenths: 2528,
+            medalLabel: "GOLD",
+            athleteFoliumDid: "did:folium:ananya-ker-1042");
+
+        if (!export.Succeeded || export.CredentialJson is null)
+        {
+            FoliumExportStatus =
+                $"REFUSED ({export.RefusalCode}): {export.RefusalReason} Resolve #P-04 & co-sign on Championships Desk first.";
+            return;
+        }
+
+        var verified = FoliumCredentialBridgeService.VerifyExportedCredentialOffline(export.CredentialJson);
+        var tamperedRejected = !FoliumCredentialBridgeService.VerifyExportedCredentialOffline(
+            export.CredentialJson.Replace(winner.TotalDisplay, "699.9", StringComparison.Ordinal));
+
+        FoliumExportStatus = verified && tamperedRejected
+            ? $"VERIFIED OFFLINE · W3C VC 2.0 {export.CredentialId} · SHA256:{export.PayloadSha256Hex?[..14]}… · Tamper Check PASSED · 0 [A] Notes."
+            : "Verification failed — inspect local signing key.";
+    }
+
+    [RelayCommand]
+    private void VerifyConnectCertificate()
+    {
+        var code = ConnectCertificateQuery?.Trim() ?? string.Empty;
+        var resp = _connectService.VerifyCredentialByExactCode(
+            "puliyanmakkal-shotokan",
+            code,
+            _connectPublishableKey,
+            DefaultPuliyanmakkalOrigin);
+
+        if (resp.StatusCode == 200 && resp.Body is { } c)
+        {
+            ConnectVerificationSummary =
+                $"[{c.Status}] {c.CertificateCode} · {c.DisplayName} ({c.DisplayNameMode}) · {c.RankOrAwardTitle} · {c.BranchName} · {c.ExaminerSigners.Length} Examiners · godha://org/{c.TenantSlug}";
+        }
+        else if (resp.StatusCode == 404)
+        {
+            ConnectVerificationSummary =
+                $"NOT_FOUND: Exact certificate code '{code}' is not registered for puliyanmakkal-shotokan (no directory browsing permitted).";
+        }
+        else
+        {
+            ConnectVerificationSummary =
+                $"ERR {resp.StatusCode} ({resp.ErrorCode}): {resp.ErrorDetail}";
+        }
+    }
+
+    [RelayCommand]
+    private void BookSafePracticeSlot()
+    {
+        var slot = new FacilitySlotBooking(
+            BookingId: "bk-pistol-bay-b-1600",
+            FacilityId: "fac-pistol-b",
+            FacilityLabel: "10m Pistol · Bay B (6L)",
+            CohortOrRelayName: "Junior Open Practice",
+            StartUtc: new DateTimeOffset(2026, 12, 29, 10, 30, 0, TimeSpan.Zero),
+            EndUtc: new DateTimeOffset(2026, 12, 29, 12, 0, 0, TimeSpan.Zero),
+            StatusTag: "CONFIRMED",
+            AssignedEquipmentId: "eq-est-04");
+
+        var (accepted, reason) = _centreService.TryBookSlot(slot, SampleArenaToday);
+        FacilityBookingFeedback = accepted
+            ? "BOOKED: 10m Pistol Bay B (16:00–17:30 IST · EST-04 verified). Click again to test zero double-booking guard."
+            : $"BLOCKED (Zero Double-Booking): {reason}";
+    }
+
+    [RelayCommand]
+    private void AttemptExpiredCylinderBooking()
+    {
+        var slot = new FacilitySlotBooking(
+            BookingId: $"bk-unsafe-{Guid.NewGuid():N}",
+            FacilityId: "fac-rifle-a-l04",
+            FacilityLabel: "10m Range · Lane 04",
+            CohortOrRelayName: "Junior Rifle Intake",
+            StartUtc: new DateTimeOffset(2026, 12, 29, 12, 30, 0, TimeSpan.Zero),
+            EndUtc: new DateTimeOffset(2026, 12, 29, 13, 30, 0, TimeSpan.Zero),
+            StatusTag: "PENDING",
+            AssignedEquipmentId: "eq-cyl-14");
+
+        var (accepted, reason) = _centreService.TryBookSlot(slot, SampleArenaToday);
+        FacilityBookingFeedback = accepted
+            ? "Unexpected: expired cylinder booking succeeded."
+            : $"SAFETY LOCK ENFORCED: {reason}";
+    }
+
+    [RelayCommand]
+    private void SimulateWorkloadSpike()
+    {
+        _acuteLoadUnits = Math.Min(980, _acuteLoadUnits + 120);
+        ActiveAcwr = ComputeAcwrEvaluation(_acuteLoadUnits);
+        ActiveAcwrNumeric = ActiveAcwr.AcwrHundredths / 100d;
+    }
+
+    [RelayCommand]
+    private void ResetOptimalWorkload()
+    {
+        _acuteLoadUnits = 620;
+        ActiveAcwr = ComputeAcwrEvaluation(_acuteLoadUnits);
+        ActiveAcwrNumeric = ActiveAcwr.AcwrHundredths / 100d;
+    }
+
+    [RelayCommand]
+    private async Task RunMemKernelTrustSelfTestAsync()
+    {
+        if (_disposed)
+            return;
+
+        const string key = "match.state-68th.KER-1042.qual";
+        var ct = _lifetimeCts.Token;
+        var toolRes = await _memKernel.RecordRatifiedMatchScoreAsync(
+            key,
+            $"Ananya Nair · 10m Air Rifle · {LeaderBannerSummary}",
+            $"match:{GodhaSampleArenaData.SampleMatchId}",
+            ct);
+
+        var attackRes = await _memKernel.RecordProvisionalCoachingNoteAsync(
+            key,
+            "AI Coach attempted overwrite to 640.0",
+            "self-test-assistant",
+            ct);
+
+        MemKernelGuardStatus = toolRes.Accepted && !attackRes.Accepted
+            ? $"TRUST RING VERIFIED: [T] write accepted; [A] overwrite REFUSED ({attackRes.RefusalCode ?? "trust_ring_violation"}) · Native={_memKernel.IsNativeBackendActive}."
+            : "MemKernel trust-ring self-test returned unexpected result.";
+    }
+
+    [RelayCommand]
+    private async Task SendAskAvaAsync()
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(AskAvaPrompt))
+            return;
+
+        var q = AskAvaPrompt.Trim();
+        var brief = await _memKernel.BuildCoachingBriefAsync(q, tokenBudget: 800, _lifetimeCts.Token);
+        var reply =
+            $"MemKernel Brief ({brief.UserRules.Length} [U] · {brief.ToolFacts.Length} [T] · {brief.AssistantNotes.Length} [A]):\n" +
+            $"For \"{q}\" — ACWR sits at {ActiveAcwr.AcwrDisplay} ({ActiveAcwr.ZoneLabel}). Add a 90s breath reset between Series 4 and Series 5; official scores [T] remain immutable. (100% offline)";
+
+        var (passed, _) = TrainingCentreAndPerformanceService.AuditCoachingText(reply);
+        AskAvaResponse = passed
+            ? reply
+            : "Coaching guardrail blocked unsafe response phrasing; consult a qualified coach or physiotherapist.";
+        AskAvaPrompt = string.Empty;
+    }
+
+    private async Task SeedInitialMemKernelAsync(SportRulePack issfPack, CancellationToken ct)
+    {
+        try
+        {
+            await _memKernel.SeedFederationRulesAsync(issfPack, ActiveLanguageCode, ct).ConfigureAwait(false);
+            await _memKernel.RecordRatifiedMatchScoreAsync(
+                "match.state-68th.KER-1042.qual",
+                "Ananya Nair · 10m Air Rifle · 631.4 (48x) · Rank #1",
+                $"match:{GodhaSampleArenaData.SampleMatchId} · root:{_championshipEngine.CurrentChainTipHashHex[..16]}",
+                ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Clean shutdown cancellation
+        }
+    }
+
+    private async Task RecordRatifiedManifestAsync(MatchRatificationManifest manifest, CancellationToken ct)
+    {
+        try
+        {
+            await _memKernel.RecordRatifiedMatchScoreAsync(
+                $"match.{manifest.MatchId}.ratified",
+                $"{manifest.ChampionshipName} · Root {manifest.ScoreLedgerRootSha256Hex[..16]} · {manifest.OfficerSignatures.Length} Signers",
+                $"ratified:{manifest.MatchId}",
+                ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Clean shutdown cancellation
+        }
+    }
+
+    private void SeedConnectSampleCredentials()
+    {
+        var shotokanPack = ShotokanKarateEngine.LoadDefaultEmbeddedPack();
+        var shihanSig = new OfficerSignature("ChiefInstructor", "PSK-SHIHAN-01", "Shihan Puliyanmakkal", "key-shihan-01", "aa11bb22", new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero));
+        var senseiSig = new OfficerSignature("BranchSensei", "PSK-SENSEI-02", "Sensei Rajesh Nair", "key-sensei-02", "cc33dd44", new DateTimeOffset(2026, 12, 20, 9, 5, 0, TimeSpan.Zero));
+
+        _connectService.RegisterRatifiedBeltCredential(new RatifiedBeltCredentialRecord(
+            CertificateCode: SampleMinorCertCode,
+            TenantId: "org-psk-001",
+            TenantSlug: "puliyanmakkal-shotokan",
+            BranchId: "dojo-hombu",
+            BranchName: "Hombu Main Dojo",
+            AthleteId: "ath-psk-minor-42",
+            AthleteFullName: "Aarav Menon",
+            IsMinor: true,
+            DisplayNameMode: PublicDisplayNameMode.InitialsOnly,
+            RankCode: "KYU-1",
+            RankDisplayTitle: "1st Kyu Brown Belt",
+            DisciplinePackId: shotokanPack.PackId,
+            SyllabusPackSha256: shotokanPack.PackSha256Hex,
+            LedgerRootSha256: "9e4b82c1a0f7e5d2c4b6a890123456789abcdef0123456789abcdef01234f09d",
+            IssuerDidWeb: "did:web:puliyanmakkalshotokankarate.org",
+            BitstringStatusListUrl: "https://connect.godha.app/connect/v1/tenants/puliyanmakkal-shotokan/status/bitstring/2026",
+            BitstringStatusListIndex: 42,
+            BitstringStatusListVersion: "2026.1",
+            ExaminerSignatures: [shihanSig, senseiSig],
+            RatifiedAtUtc: new DateTimeOffset(2026, 12, 20, 9, 10, 0, TimeSpan.Zero)));
+    }
+
+    private static AcwrWorkloadEvaluation ComputeAcwrEvaluation(int acuteLoad) =>
+        TrainingCentreAndPerformanceService.EvaluateAcwrWorkload(new AthleteReadinessSnapshot(
+            AthleteId: "KER-1042",
+            AthleteName: "Ananya Nair",
+            Acute7DayLoadUnits: acuteLoad,
+            Chronic28DayWeeklyAverageUnits: 574,
+            SleepMinutes: 486,
+            HydrationPercent: 100,
+            SelfReportedSorenessOutOf10: acuteLoad > 800 ? 6 : 2));
+
+    private void SyncProtestAndRatificationState()
+    {
+        var open = _championshipEngine.Protests.FirstOrDefault(p => p.Status == JuryProtestStatus.Open);
+        var latest = _championshipEngine.Protests.LastOrDefault();
+        HasOpenProtest = open is not null;
+        IsMatchRatified = _championshipEngine.LifecycleState == MatchLifecycleState.RatifiedOfficial;
+
+        if (open is not null)
+        {
+            ActiveProtestBadge = $"OPEN · {open.RuleClause}";
+            ActiveProtestDescription =
+                $"Lane {open.LaneNumber:D2} · {open.ClaimedSummary}\nFrozen Ledger Tip: {open.FrozenChainTipHash[..12]}… · Upholding appends immutable SUPERSEDES record.";
+            ProtestStatusSummary = $"Protest #{open.ProtestId} OPEN (Lane {open.LaneNumber:D2} · {open.RuleClause}) — Awaiting Jury Adjudication";
+        }
+        else if (latest is not null)
+        {
+            var verb = latest.Status == JuryProtestStatus.Upheld ? "UPHELD · SUPERSEDES" : "DISMISSED";
+            ActiveProtestBadge = $"{verb} · #{latest.ProtestId}";
+            ActiveProtestDescription =
+                $"{latest.ResolutionNote} (Adjudicator: {latest.AdjudicatorId}). Zero open protests remaining.";
+            ProtestStatusSummary = $"Protest #{latest.ProtestId} {verb} by {latest.AdjudicatorId} — Ready for Dual-Key Official Ratification";
+        }
+
+        JurySignerStatusText = IsMatchRatified
+            ? "SIGNED · RATIFIED_OFFICIAL [T]"
+            : HasOpenProtest
+                ? "AWAITING #P-04 RULING"
+                : "READY TO CO-SIGN & RATIFY";
+
+        OnPropertyChanged(nameof(CanRatifyMatch));
+        OnPropertyChanged(nameof(MatchLifecycleState));
+    }
+
+    private void SeedEquipmentAndPhases()
+    {
+        EquipmentLedger.Add(_centreService.RegisterEquipment(
+            "eq-cyl-14", "CYL-14", "Walther 300-Bar Air Cylinder #CYL-14", "Compressed Air Cylinder",
+            new DateOnly(2026, 12, 12), "Hydro-test expired 12 Dec 2026 · Auto-blocked from lane booking", SampleArenaToday));
+        EquipmentLedger.Add(_centreService.RegisterEquipment(
+            "eq-est-04", "EST-04", "SIUS / EST Optical Target Lane 04", "Electronic Target",
+            new DateOnly(2027, 11, 30), "Zero-calibrated 06:00 IST · 0.02mm tolerance verified", SampleArenaToday));
+        EquipmentLedger.Add(_centreService.RegisterEquipment(
+            "eq-lot-449b", "LOT-449B", "RWS R10 Match 4.49mm Pellet Batch", "Consumable Batch",
+            new DateOnly(2028, 6, 30), "Best R50 group 1.38mm on Rifle #AR-09 (Ananya)", SampleArenaToday));
+
+        foreach (var phase in GodhaSampleArenaData.SampleMacrocyclePhases())
+            MacrocyclePhases.Add(phase);
+        foreach (var cue in GodhaSampleArenaData.SampleCoachingCues())
+            CoachingCues.Add(cue);
+    }
+
+    private void RefreshTelemetryViews()
+    {
+        var check = _championshipEngine.VerifyCurrentChain();
+        LedgerIntegrityBadge = check.IsIntact
+            ? $"SHA-256 CHAIN INTACT · {check.VerifiedEventCount} EVENTS · OFFLINE"
+            : $"INTEGRITY ALERT · {check.FailureReason}";
+
+        AnanyaLaneShots = _championshipEngine.Events
+            .Where(e => string.Equals(e.AthleteId, "KER-1042", StringComparison.Ordinal))
+            .ToList();
+
+        QualificationStandings.Clear();
+        foreach (var st in _championshipEngine.ComputeQualificationStandings(GodhaSampleArenaData.SampleRoster()))
+            QualificationStandings.Add(st);
+
+        if (QualificationStandings.FirstOrDefault() is { } leader)
+        {
+            LeaderBannerSummary = $"TOTAL {leader.TotalDisplay} · {leader.InnerTens}x · RANK #{leader.Rank}";
+            LeaderLiveTelemetryHeadline =
+                $"Lane 04 · {leader.AthleteName} — Shot {AnanyaLaneShots.Count}: {LatestShotDisplay}  (Total {leader.TotalDisplay} · {leader.InnerTens}x)";
+
+            if (leader.SeriesTotalsTenths.Length >= 6)
+            {
+                Series1Display = new FixedPointTenths(leader.SeriesTotalsTenths[0]).ToDecimalString();
+                Series2Display = new FixedPointTenths(leader.SeriesTotalsTenths[1]).ToDecimalString();
+                Series3Display = new FixedPointTenths(leader.SeriesTotalsTenths[2]).ToDecimalString();
+                Series4Display = new FixedPointTenths(leader.SeriesTotalsTenths[3]).ToDecimalString();
+                Series5Display = new FixedPointTenths(leader.SeriesTotalsTenths[4]).ToDecimalString();
+                Series6Display = new FixedPointTenths(leader.SeriesTotalsTenths[5]).ToDecimalString();
+                LeaderSeriesSummary =
+                    $"Qual Rank #{leader.Rank} · Series {Series1Display} / {Series2Display} / {Series3Display} / {Series4Display} / {Series5Display} / {Series6Display} · {(IsMatchRatified ? "RATIFIED [T]" : "Dual-Key Ready")}";
+            }
+        }
+
+        FinalsLadder.Clear();
+        foreach (var f in _championshipEngine.ComputeFinalsEliminationLadder(GodhaSampleArenaData.SampleFinalsShot18()))
+            FinalsLadder.Add(f);
+    }
+
+    private void InitializeNavigation()
+    {
+        PrimaryNavItems.Add(new SpatialNavItem { Id = "home", Label = "Command Home", IconId = "home", Badge = "4", IsActive = true });
+        PrimaryNavItems.Add(new SpatialNavItem { Id = "centre", Label = "Training Centre", IconId = "calendar", Badge = "18" });
+        PrimaryNavItems.Add(new SpatialNavItem { Id = "range", Label = "Escores Range", IconId = "focus", Badge = "LIVE" });
+        PrimaryNavItems.Add(new SpatialNavItem { Id = "championships", Label = "Championships", IconId = "flag", Badge = "2" });
+        PrimaryNavItems.Add(new SpatialNavItem { Id = "lab", Label = "Performance Lab", IconId = "chart", Badge = "28" });
+        PrimaryNavItems.Add(new SpatialNavItem { Id = "vault", Label = "Verified Vault", IconId = "shield", Badge = "14" });
+
+        CollectionItems.Add(new SpatialCollectionItem { Id = "rifle10m", Label = "10m Air Rifle · Range A", Meta = "8L" });
+        CollectionItems.Add(new SpatialCollectionItem { Id = "pistol10m", Label = "10m Air Pistol · Range B", Meta = "6L" });
+        CollectionItems.Add(new SpatialCollectionItem { Id = "athletics", Label = "Athletics · 400m Track", Meta = "12" });
+        CollectionItems.Add(new SpatialCollectionItem { Id = "kalari", Label = "Kalaripayattu · Kalari", Meta = "9" });
+        CollectionItems.Add(new SpatialCollectionItem { Id = "shotokan", Label = "Shotokan · Connect", Meta = "PSK" });
+    }
+
+    private void LoadRulePacksAndLanguages()
+    {
+        foreach (var p in _packRegistry.AllPacks)
+            InstalledRulePacks.Add(p);
+        foreach (var l in _packRegistry.GetIssf10mPack().Languages)
+            AvailableLanguages.Add(l);
+    }
+
+    private void BuildQuickSearchCatalog()
+    {
+        _quickSearchCatalog.AddRange(
+        [
+            new QuickSearchMatch("Ananya Nair · Lane 04 (631.4 · 48x)", "10m Air Rifle Qualification Leader · Live Escores 10.9 Target Plot", "RANGE", "range"),
+            new QuickSearchMatch("Jury Protest #P-04 · Riya Patel (Lane 06)", "ISSF 6.17.4 Gauge Verification · Dual-Key Official Ratification", "FINALS", "championships"),
+            new QuickSearchMatch("Cylinder #CYL-14 · Hydro-Test Safety Hold", "Walther 300-Bar Cylinder Expired · Multi-Sport Facility Scheduler", "CENTRE", "centre"),
+            new QuickSearchMatch("ACWR 1.08 Optimal · Malayalam Svara-TTS", "Biomechanics Pose Cues · 28-Day Workload Corridor & Indic Audio", "LAB", "lab"),
+            new QuickSearchMatch("Folium W3C VC 2.0 Credential Exporter", "Dual-Signed Ratified Proof · MemKernel U > T > A Trust Guard", "VAULT", "vault"),
+            new QuickSearchMatch("Puliyanmakkal Shotokan Karate · PSK-2026-KYU1-0042", "Godha Connect Exact-Code Belt Verifier · DPDP <18 InitialsOnly", "CONNECT", "vault"),
+        ]);
+    }
+
+    private void FilterQuickSearch(string query)
+    {
+        QuickSearchResults.Clear();
+        var q = query?.Trim() ?? string.Empty;
+        foreach (var item in _quickSearchCatalog)
+        {
+            if (q.Length == 0 ||
+                item.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                item.Subtitle.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                item.CategoryBadge.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                QuickSearchResults.Add(item);
+            }
+        }
+    }
+
+    private void RaiseVisibilityChanged()
+    {
+        OnPropertyChanged(nameof(IsCommandHomeVisible));
+        OnPropertyChanged(nameof(IsTrainingCentreVisible));
+        OnPropertyChanged(nameof(IsEscoresRangeVisible));
+        OnPropertyChanged(nameof(IsChampionshipsVisible));
+        OnPropertyChanged(nameof(IsPerformanceLabVisible));
+        OnPropertyChanged(nameof(IsVaultOrSettingsVisible));
+    }
+
+    /// <summary>
+    /// Bounded non-blocking shutdown participant hook for Innvt Framework's
+    /// <c>DesktopShutdownDrainCoordinator</c> (&lt;= 150 ms drain budget).
+    /// </summary>
+    public async ValueTask DrainForShutdownAsync(CancellationToken cancellationToken = default)
+    {
+        _ = cancellationToken;
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        try
+        {
+            _lifetimeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed
+        }
+        _lifetimeCts.Dispose();
+        await _memKernel.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Instant non-blocking shutdown cleanup (&lt; 5 ms): cancels background async work and initiates
+    /// non-blocking MemKernel release so macOS Cmd+Q and Red Close never block or stall.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        try
+        {
+            _lifetimeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed
+        }
+        _lifetimeCts.Dispose();
+        _ = _memKernel.DisposeAsync();
+    }
+}

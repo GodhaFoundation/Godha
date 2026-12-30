@@ -1,0 +1,36 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Project>
+  <PropertyGroup>
+    <InnvtConsumerRepoRoot Condition="'$(InnvtConsumerRepoRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</InnvtConsumerRepoRoot>
+    <InnvtFrameworkRoot Condition="'$(InnvtFrameworkRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../Framework'))</InnvtFrameworkRoot>
+    <InnvtConsumerName>godha</InnvtConsumerName>
+    <InnvtApplicationDisplayName>Godha</InnvtApplicationDisplayName>
+    <InnvtEnforceAppIdentity>true</InnvtEnforceAppIdentity>
+    <InnvtBuildScope>godha</InnvtBuildScope>
+    <InnvtBuildArtifactsBase Condition="'$(InnvtBuildArtifactsBase)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory).artifacts'))</InnvtBuildArtifactsBase>
+    <InnvtSqlCipherNativeRoot Condition="'$(InnvtSqlCipherNativeRoot)' == ''">$(InnvtFrameworkRoot)/artifacts/native/sqlcipher/macos-default-commoncrypto-4.19.0-wave10-20261216-r1</InnvtSqlCipherNativeRoot>
+  </PropertyGroup>
+
+  <Import Project="$(InnvtFrameworkRoot)/eng/Innvt.ConsumerMode.props"
+          Condition="Exists('$(InnvtFrameworkRoot)/eng/Innvt.ConsumerMode.props')" />
+  <PropertyGroup>
+    <InnvtTargetFramework Condition="'$(InnvtTargetFramework)' == ''">net10.0</InnvtTargetFramework>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TargetFramework>$(InnvtTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <NuGetAudit>false</NuGetAudit>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Product>Godha</Product>
+    <Company>Innvt</Company>
+    <Version>0.1.0</Version>
+    <ApplicationId>com.godha.app</ApplicationId>
+    <NoWarn>$(NoWarn);CA1848;CA1305;CA1307;CA1310;CA1031;CA2007;CA1711;CA1716;CA1724;CA1819;CA1822;CA2227;CA1515;CA1861;CA1054;CA1056;CA1859</NoWarn>
+  </PropertyGroup>
+</Project>

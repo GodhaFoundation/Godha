@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "sport-rule-pack.schema.v1",
+  "packId": "multi-sport-india-global-v1",
+  "version": "2026.1",
+  "displayName": "Godha Multi-Sport Pack (India First → Global)",
+  "governingBody": "AFI / BAI / AAI / IKF / SFI / International Federations",
+  "disciplineCode": "MULTI_SPORT_SUITE",
+  "scoringKind": "FixedPointMultiDiscipline",
+  "scaleDivisor": 1000,
+  "minScoreFixed": 0,
+  "maxScoreFixed": 10000000,
+  "supportsInnerTen": true,
+  "innerTenThresholdFixed": 100,
+  "pelletDiameterUm": 0,
+  "tenRingDiameterUm": 0,
+  "qualificationSeriesCount": 3,
+  "shotsPerSeries": 10,
+  "qualificationTotalShots": 30,
+  "qualificationTimeLimitMinutes": 60,
+  "finalsQualifiersCount": 8,
+  "finalsTotalShots": 12,
+  "finalsEliminationAfterShots": [6, 8, 10],
+  "tieBreakerCascade": [
+    "TotalFixedDesc",
+    "BestSingleAttemptDesc",
+    "HeadToHeadDesc"
+  ],
+  "protestWindowMinutes": 15,
+  "protestRuleReference": "FED-RULE-PROTEST-15M",
+  "dualKeyRatificationRequired": true,
+  "supportedDisciplines": [
+    { "code": "WA_ATHLETICS", "name": "Athletics Track & Field", "unit": "ms / mm", "federation": "World Athletics / AFI" },
+    { "code": "BWF_BADMINTON", "name": "Badminton Singles & Doubles", "unit": "21-pt Sets (cap 30)", "federation": "BWF / BAI" },
+    { "code": "WA_ARCHERY", "name": "Recurve & Compound Archery", "unit": "72-Arrow X/10 + Sets", "federation": "World Archery / AAI" },
+    { "code": "IKF_KALARIPAYATTU", "name": "Kalaripayattu & Martial Arts", "unit": "Multi-Judge Fixed Tenths", "federation": "IKF / WKF / SGFI" },
+    { "code": "AQUATICS_SWIMMING", "name": "Pool Swimming & Relays", "unit": "ms Splits & SWOLF", "federation": "World Aquatics / SFI" }
+  ],
+  "languages": [
+    { "code": "en-US", "name": "English (Global)", "nativeName": "English", "isRtl": false },
+    { "code": "ml-IN", "name": "Malayalam", "nativeName": "മലയാളം", "isRtl": false },
+    { "code": "hi-IN", "name": "Hindi", "nativeName": "हिन्दी", "isRtl": false },
+    { "code": "ta-IN", "name": "Tamil", "nativeName": "தமிழ்", "isRtl": false },
+    { "code": "ur-IN", "name": "Urdu", "nativeName": "اردو", "isRtl": true }
+  ]
+}

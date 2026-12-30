@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<Project>
+  <PropertyGroup Condition="'$(GodhaOfflineRuntimePackVersion)' != '' And '$(RuntimeIdentifier)' != 'osx-arm64'">
+    <RuntimeFrameworkVersion>$(GodhaOfflineRuntimePackVersion)</RuntimeFrameworkVersion>
+  </PropertyGroup>
+  <Target Name="GodhaPinOfflineRuntimePack"
+          BeforeTargets="ProcessFrameworkReferences"
+          Condition="'$(GodhaOfflineRuntimePackVersion)' != ''">
+    <ItemGroup>
+      <KnownFrameworkReference Update="Microsoft.NETCore.App"
+                               Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net10.0'"
+                               LatestRuntimeFrameworkVersion="$(GodhaOfflineRuntimePackVersion)"
+                               DefaultRuntimeFrameworkVersion="$(GodhaOfflineRuntimePackVersion)" />
+      <KnownFrameworkReference Update="Microsoft.AspNetCore.App"
+                               Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net10.0'"
+                               LatestRuntimeFrameworkVersion="$(GodhaOfflineRuntimePackVersion)"
+                               DefaultRuntimeFrameworkVersion="$(GodhaOfflineRuntimePackVersion)" />
+      <KnownAppHostPack Update="Microsoft.NETCore.App"
+                        Condition="'%(KnownAppHostPack.TargetFramework)' == 'net10.0' And '$(RuntimeIdentifier)' != 'osx-arm64'"
+                        AppHostPackVersion="$(GodhaOfflineRuntimePackVersion)" />
+    </ItemGroup>
+  </Target>
+</Project>

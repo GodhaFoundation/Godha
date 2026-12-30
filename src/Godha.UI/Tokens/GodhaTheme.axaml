@@ -1,0 +1,79 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors.
+     Complements Innvt.Framework.Design/Themes/GodhaBrandTokens.axaml with
+     Kinetic Championship Volt & Stadium Carbon Glassmorphism backdrops and elevation surfaces. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <Color x:Key="InnvtAccentColor">#C4F135</Color>
+      <Color x:Key="InnvtOnAccentColor">#0D1202</Color>
+      <SolidColorBrush x:Key="GodhaCardFillBrush" Color="#10FFFFFF" />
+      <SolidColorBrush x:Key="GodhaCardElevatedBrush" Color="#18FFFFFF" />
+      <SolidColorBrush x:Key="GodhaCardStrokeBrush" Color="#1EFFFFFF" />
+      <SolidColorBrush x:Key="GodhaSubtleChipBrush" Color="#14FFFFFF" />
+      <SolidColorBrush x:Key="GodhaVerifiedBrush" Color="#34D399" />
+      <SolidColorBrush x:Key="GodhaVerifiedSoftBrush" Color="#2034D399" />
+      <SolidColorBrush x:Key="GodhaVerifiedBorderBrush" Color="#5234D399" />
+      <SolidColorBrush x:Key="GodhaWarningBrush" Color="#FBBF24" />
+      <SolidColorBrush x:Key="GodhaWarningSoftBrush" Color="#22FBBF24" />
+      <SolidColorBrush x:Key="GodhaWarningBorderBrush" Color="#52FBBF24" />
+      <SolidColorBrush x:Key="GodhaFoliumTealBrush" Color="#2DD4BF" />
+      <SolidColorBrush x:Key="GodhaFoliumTealSoftBrush" Color="#202DD4BF" />
+      <SolidColorBrush x:Key="GodhaFoliumTealBorderBrush" Color="#522DD4BF" />
+      <SolidColorBrush x:Key="GodhaPopoverGlassBrush" Color="#EE11161C" />
+      <LinearGradientBrush x:Key="GodhaBackdropGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0.0" Color="#0B0E11" />
+        <GradientStop Offset="0.5" Color="#0F1419" />
+        <GradientStop Offset="1.0" Color="#0A0D10" />
+      </LinearGradientBrush>
+      <RadialGradientBrush x:Key="GodhaOrbVolt" Center="14%,10%" GradientOrigin="14%,10%" RadiusX="42%" RadiusY="42%">
+        <GradientStop Offset="0.0" Color="#1EC4F135" />
+        <GradientStop Offset="1.0" Color="#00C4F135" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="GodhaOrbSlate" Center="55%,8%" GradientOrigin="55%,8%" RadiusX="40%" RadiusY="40%">
+        <GradientStop Offset="0.0" Color="#1A94A3B8" />
+        <GradientStop Offset="1.0" Color="#0094A3B8" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="GodhaOrbCrimson" Center="88%,84%" GradientOrigin="88%,84%" RadiusX="40%" RadiusY="40%">
+        <GradientStop Offset="0.0" Color="#1AFF5C39" />
+        <GradientStop Offset="1.0" Color="#00FF5C39" />
+      </RadialGradientBrush>
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Light">
+      <Color x:Key="InnvtAccentColor">#4A6B00</Color>
+      <Color x:Key="InnvtOnAccentColor">#FFFFFF</Color>
+      <SolidColorBrush x:Key="GodhaCardFillBrush" Color="#D6FFFFFF" />
+      <SolidColorBrush x:Key="GodhaCardElevatedBrush" Color="#F2FFFFFF" />
+      <SolidColorBrush x:Key="GodhaCardStrokeBrush" Color="#1A0F172A" />
+      <SolidColorBrush x:Key="GodhaSubtleChipBrush" Color="#100F172A" />
+      <SolidColorBrush x:Key="GodhaVerifiedBrush" Color="#047857" />
+      <SolidColorBrush x:Key="GodhaVerifiedSoftBrush" Color="#1A047857" />
+      <SolidColorBrush x:Key="GodhaVerifiedBorderBrush" Color="#45047857" />
+      <SolidColorBrush x:Key="GodhaWarningBrush" Color="#B45309" />
+      <SolidColorBrush x:Key="GodhaWarningSoftBrush" Color="#1AB45309" />
+      <SolidColorBrush x:Key="GodhaWarningBorderBrush" Color="#45B45309" />
+      <SolidColorBrush x:Key="GodhaFoliumTealBrush" Color="#0F766E" />
+      <SolidColorBrush x:Key="GodhaFoliumTealSoftBrush" Color="#1A0F766E" />
+      <SolidColorBrush x:Key="GodhaFoliumTealBorderBrush" Color="#450F766E" />
+      <SolidColorBrush x:Key="GodhaPopoverGlassBrush" Color="#F7FFFFFF" />
+      <LinearGradientBrush x:Key="GodhaBackdropGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0.0" Color="#F3F6F4" />
+        <GradientStop Offset="0.5" Color="#F7F9FA" />
+        <GradientStop Offset="1.0" Color="#F2F4F7" />
+      </LinearGradientBrush>
+      <RadialGradientBrush x:Key="GodhaOrbVolt" Center="14%,10%" GradientOrigin="14%,10%" RadiusX="42%" RadiusY="42%">
+        <GradientStop Offset="0.0" Color="#1A4A6B00" />
+        <GradientStop Offset="1.0" Color="#004A6B00" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="GodhaOrbSlate" Center="55%,8%" GradientOrigin="55%,8%" RadiusX="40%" RadiusY="40%">
+        <GradientStop Offset="0.0" Color="#14334155" />
+        <GradientStop Offset="1.0" Color="#00334155" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="GodhaOrbCrimson" Center="88%,84%" GradientOrigin="88%,84%" RadiusX="40%" RadiusY="40%">
+        <GradientStop Offset="0.0" Color="#14C2351A" />
+        <GradientStop Offset="1.0" Color="#00C2351A" />
+      </RadialGradientBrush>
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

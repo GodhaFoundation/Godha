@@ -1,0 +1,104 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Godha.UI.Views.TrainingCentreView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="14" Margin="4,0,4,16">
+      <Border Classes="godha-card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="3">
+              <TextBlock Text="P0.04.1 · PHYSICAL ACADEMY &amp; SEASONAL PERIODIZATION"
+                         FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+              <TextBlock Text="Kozhikode Multi-Sport Training Centre · 16-Week National Championship Macrocycle"
+                         FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Classes="godha-chip-volt" VerticalAlignment="Center">
+              <TextBlock Text="WEEK 11 / 16 · PRE-COMPETITION" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+            </Border>
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding MacrocyclePhases}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="godha-card-compact" Margin="0,0,8,0">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{Binding WeekRange}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                    <TextBlock Text="{Binding FocusSummary}" FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="*,360" ColumnSpacing="14">
+        <StackPanel Grid.Column="0" Spacing="12">
+          <Border Classes="godha-card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="Multi-Sport Facility Slot Grid · Zero Double-Booking (Offline)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                  <Button Classes="primary compact" Content="+ Book Bay B"
+                          Command="{Binding BookSafePracticeSlotCommand}"
+                          AutomationProperties.Name="Book Open Practice Slot in 10m Pistol Bay B" />
+                  <Button Classes="subtle compact" Content="Test #CYL-14 Hold"
+                          Command="{Binding AttemptExpiredCylinderBookingCommand}"
+                          AutomationProperties.Name="Verify Safety Hold Refusal on Expired Cylinder CYL-14" />
+                </StackPanel>
+              </Grid>
+              <Border Classes="godha-card-volt" Padding="10,8">
+                <TextBlock Text="{Binding FacilityBookingFeedback}" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Border>
+              <Border Classes="godha-card-compact"><TextBlock Text="10m Range · Lanes 01–04   |   06:00 Junior Rifle (4/4)   |   08:30 State Relay 1 LIVE   |   16:00 Sub-Junior Intake" FontSize="12" TextWrapping="Wrap" /></Border>
+              <Border Classes="godha-card-compact"><TextBlock Text="10m Range · Lanes 05–08   |   06:00 Senior Rifle (4/4)   |   08:30 State Relay 1 LIVE   |   16:00 Finals Drill (60m)" FontSize="12" TextWrapping="Wrap" /></Border>
+              <Border Classes="godha-card-compact"><TextBlock Text="10m Pistol · Bay B (6L)   |   06:00 Coach Rajeev (6/6)   |   08:30 Calibration Check   |   16:00 Open Practice" FontSize="12" TextWrapping="Wrap" /></Border>
+              <Border Classes="godha-card-compact"><TextBlock Text="Athletics · 400m Track   |   06:00 Sprint Splits (12)   |   08:30 Hurdles Biomech   |   16:00 Endurance 1500m" FontSize="12" TextWrapping="Wrap" /></Border>
+              <Border Classes="godha-card-compact"><TextBlock Text="Kalari · Traditional Pit   |   06:00 Meythari Morning   |   08:30 Conditioning   |   16:00 Kettukari &amp; Chuvadu" FontSize="12" TextWrapping="Wrap" /></Border>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="godha-card-folium">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Spacing="3">
+                <TextBlock Text="GODHA CONNECT · FLAGSHIP PARTNER #1 (MULTI-TENANT DOJO PLATFORM)" FontSize="10" FontWeight="Bold"
+                           Foreground="{DynamicResource GodhaFoliumTealBrush}" />
+                <TextBlock Text="Puliyanmakkal Shotokan Karate · 2 Dojos (Hombu Kottayam, Kochi) · shotokan-karate-kyu-dan-v1"
+                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="DPDP &lt;18 Guardian Consent Lock · Append-Only Kyu/Dan Ledger · godha://org/puliyanmakkal-shotokan"
+                           FontSize="11" Opacity="0.80" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="subtle compact" Content="Verify Belt →"
+                      Command="{Binding OpenVerifiedVaultCommand}" VerticalAlignment="Center"
+                      AutomationProperties.Name="Open Godha Connect Belt Certificate Verifier" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <Border Grid.Column="1" Classes="godha-card-crimson">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Equipment Safety &amp; Calibration Ledger [T]" FontSize="14" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding EquipmentLedger}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="godha-card-compact" Margin="0,0,0,8">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="{Binding SerialNumber}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                      <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding CalibrationNote}" FontSize="11" Opacity="0.80" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 Godha / Innvt contributors.
+
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Godha.Core.Crypto;
+using Godha.Core.Domain;
+using Godha.Core.Services;
+using Godha.UI.Tokens;
+
+namespace Godha.Architecture.Tests;
+
+/// <summary>
+/// Automated ecosystem governance &amp; boundary guard tests for Godha:
+/// 1. Strict ava-only naming (zero retired legacy identifiers);
+/// 2. Zero InnvtSpatialShell forks &amp; direct consumption of Framework GodhaBrandTokens.axaml;
+/// 3. Framework brands.godha token parity &amp; WCAG AA/AAA validation;
+/// 4. Framework Wave 31 PublicSource.json &amp; libava_mobile_ffi SHA-256 lockstep pin verification;
+/// 5. Exact fixed-point scoring invariant (zero float/double fields in official Escores &amp; Karate score models);
+/// 6. Declarative Sport &amp; Shotokan Discipline Rule Packs + frozen Godha Connect v1 contracts;
+/// 7. Explicit macOS/Avalonia Application.Name = "Godha" &amp; Info.plist branding + zero legacy macOS login Keychain calls.
+/// </summary>
+public sealed class ArchitectureGuardTests
+{
+    private static string ResolveAppRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Godha.slnx")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate Godha.slnx root directory.");
+    }
+
+    [Fact]
+    public void Zero_Retired_Legacy_Identifiers_In_App_Repository()
+    {
+        var appRoot = ResolveAppRoot();
+        var bannedA = new string(['j', 'o', 'v', 'i', 't', 'h']);
+        var bannedB = new string(['h', 'e', 'r', 'm', 'e', 's']);
+        var bannedC = new string(['o', 'p', 'e', 'n', 'c', 'o', 'd', 'e']);
+        var violations = new List<string>();
+
+        foreach (var file in Directory.EnumerateFiles(appRoot, "*.*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(appRoot, file);
+            if (rel.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+                rel.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+                rel.StartsWith(".artifacts", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var b in new[] { bannedA, bannedB, bannedC })
+            {
+                if (rel.Contains(b, StringComparison.OrdinalIgnoreCase))
+                    violations.Add($"Path contains banned identifier: {rel}");
+            }
+
+            var ext = Path.GetExtension(file);
+            if (ext is ".cs" or ".axaml" or ".csproj" or ".props" or ".targets" or ".json" or ".slnx" or ".plist" or ".xml")
+            {
+                var content = File.ReadAllText(file);
+                foreach (var b in new[] { bannedA, bannedB, bannedC })
+                {
+                    if (content.Contains(b, StringComparison.OrdinalIgnoreCase))
+                        violations.Add($"Content contains banned identifier: {rel}");
+                }
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void Zero_InnvtSpatialShell_Forks_And_Direct_Framework_Brand_Tokens_Used()
+    {
+        var appRoot = ResolveAppRoot();
+        var uiRoot = Path.Combine(appRoot, "src", "Godha.UI");
+        var appAxaml = File.ReadAllText(Path.Combine(uiRoot, "App.axaml"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(uiRoot, "Views", "MainShellView.axaml"));
+
+        Assert.Contains("avares://Innvt.Framework.Design/Themes/GodhaBrandTokens.axaml", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/InnvtSpatialShell.axaml", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtSpatialShell", mainShellAxaml, StringComparison.Ordinal);
+
+        // Zero local forks of InnvtSpatialShell anywhere under src/
+        var shellForks = Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*SpatialShell*.cs", SearchOption.AllDirectories).ToList();
+        Assert.Empty(shellForks);
+
+        // Zero Ava Rust source copying anywhere under Repositories/App
+        var rustFiles = Directory.EnumerateFiles(appRoot, "*.rs", SearchOption.AllDirectories).ToList();
+        Assert.Empty(rustFiles);
+    }
+
+    [Fact]
+    public void Framework_Design_Tokens_Registers_Exact_Godha_Volt_Brand_And_Wcag_Passes()
+    {
+        var appRoot = ResolveAppRoot();
+        var frameworkTokensPath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "design", "tokens.json"));
+        Assert.True(File.Exists(frameworkTokensPath), $"Expected Framework tokens.json at {frameworkTokensPath}");
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(frameworkTokensPath));
+        var godha = doc.RootElement.GetProperty("brands").GetProperty("godha");
+
+        Assert.Equal("#4A6B00", godha.GetProperty("Accent").GetProperty("light").GetString());
+        Assert.Equal("#C4F135", godha.GetProperty("Accent").GetProperty("dark").GetString());
+        Assert.Equal("#FFFFFF", godha.GetProperty("OnAccent").GetProperty("light").GetString());
+        Assert.Equal("#0D1202", godha.GetProperty("OnAccent").GetProperty("dark").GetString());
+        Assert.Equal("#334155", godha.GetProperty("Secondary").GetProperty("light").GetString());
+        Assert.Equal("#94A3B8", godha.GetProperty("Secondary").GetProperty("dark").GetString());
+        Assert.Equal("#C2351A", godha.GetProperty("Reticle").GetProperty("light").GetString());
+        Assert.Equal("#FF5C39", godha.GetProperty("Reticle").GetProperty("dark").GetString());
+        Assert.Equal("#F7F9FA", godha.GetProperty("Canvas").GetProperty("light").GetString());
+        Assert.Equal("#0B0E11", godha.GetProperty("Canvas").GetProperty("dark").GetString());
+
+        var eval = GodhaDesignTokenBridge.EvaluateWcagOverlay();
+        Assert.True(
+            eval.IsValid,
+            $"Brand overlay WCAG evaluation failed: {eval.RefusalReason} (light={eval.LightContrastRatio:F2}, dark={eval.DarkContrastRatio:F2})");
+        Assert.True(eval.LightContrastRatio >= 4.5, $"Light contrast {eval.LightContrastRatio:F2} below WCAG AA 4.5:1");
+        Assert.True(eval.DarkContrastRatio >= 7.0, $"Dark contrast {eval.DarkContrastRatio:F2} below WCAG AAA 7.0:1");
+    }
+
+    [Fact]
+    public void Framework_PublicSource_Pin_Matches_Canonical_Wave31_Sha256()
+    {
+        var appRoot = ResolveAppRoot();
+        var pinPath = Path.Combine(appRoot, "eng", "FrameworkPin.json");
+        var publicSourcePath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "eng", "PublicSource.json"));
+        var avaDylibPath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "artifacts", "native", "ava", "osx-arm64", "libava_mobile_ffi.dylib"));
+        Assert.True(File.Exists(pinPath), $"Expected FrameworkPin.json at {pinPath}");
+        Assert.True(File.Exists(publicSourcePath), $"Expected Framework PublicSource.json at {publicSourcePath}");
+        Assert.True(File.Exists(avaDylibPath), $"Expected Framework libava_mobile_ffi.dylib at {avaDylibPath}");
+
+        using var pinDoc = JsonDocument.Parse(File.ReadAllText(pinPath));
+        var pinnedHash = pinDoc.RootElement.GetProperty("frameworkPublicSourceJsonSha256").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(pinnedHash));
+
+        var actualBytes = File.ReadAllBytes(publicSourcePath);
+        var actualHash = Convert.ToHexString(SHA256.HashData(actualBytes)).ToLowerInvariant();
+        Assert.Equal(pinnedHash, actualHash);
+
+        var pinnedAvaHash = pinDoc.RootElement.GetProperty("avaMobileFfi").GetProperty("sha256").GetString();
+        var actualAvaHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(avaDylibPath))).ToLowerInvariant();
+        Assert.Equal(pinnedAvaHash, actualAvaHash);
+    }
+
+    [Fact]
+    public void Official_Score_Models_Prohibit_Floating_Point_Score_Properties()
+    {
+        Type[] scoreTypes =
+        [
+            typeof(FixedPointTenths),
+            typeof(ScoreLedgerEvent),
+            typeof(QualificationStanding),
+            typeof(FinalsEliminationEntry),
+            typeof(AcwrWorkloadEvaluation),
+            typeof(GradingLedgerEvent),
+            typeof(KataScoreEvaluation),
+            typeof(KumiteBoutState)
+        ];
+
+        foreach (var type in scoreTypes)
+        {
+            foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                Assert.NotEqual(typeof(float), prop.PropertyType);
+                Assert.NotEqual(typeof(double), prop.PropertyType);
+            }
+        }
+    }
+
+    [Fact]
+    public void Sport_Rule_Packs_Load_Declaratively_With_Zero_Hardcoded_Federation_Urls_In_Domain()
+    {
+        var appRoot = ResolveAppRoot();
+        var domainFile = Path.Combine(appRoot, "src", "Godha.Core", "Domain", "SportsDomainModels.cs");
+        var text = File.ReadAllText(domainFile);
+        Assert.DoesNotContain("issf-sports.org", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("thenrai.in", text, StringComparison.OrdinalIgnoreCase);
+
+        var registry = new SportRulePackRegistry();
+        var issf = registry.GetIssf10mPack();
+        var multi = registry.GetMultiSportPack();
+
+        Assert.Equal(109, issf.MaxScoreFixed);
+        Assert.Equal(60, issf.QualificationTotalShots);
+        Assert.Equal(24, issf.FinalsTotalShots);
+        Assert.True(issf.DualKeyRatificationRequired);
+        Assert.True(multi.SupportedDisciplines.Length >= 5);
+    }
+
+    [Fact]
+    public void Godha_Connect_Frozen_Contracts_And_Shotokan_Discipline_Pack_V2_Are_Valid()
+    {
+        var appRoot = ResolveAppRoot();
+        var contractsDir = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "docs", "contracts"));
+        Assert.True(File.Exists(Path.Combine(contractsDir, "godha-connect-v1.openapi.yaml")));
+        Assert.True(File.Exists(Path.Combine(contractsDir, "shotokan-karate-kyu-dan-v1.schema.json")));
+        Assert.True(File.Exists(Path.Combine(contractsDir, "godha-connect-webhooks-v1.schema.json")));
+
+        var shotokan = ShotokanKarateEngine.LoadDefaultEmbeddedPack();
+        Assert.Equal("godha.discipline-pack.v2", shotokan.SchemaVersion);
+        Assert.Equal("shotokan-karate-kyu-dan-v1", shotokan.PackId);
+        Assert.Equal("puliyanmakkal-shotokan", shotokan.TenantSlug);
+        Assert.True(shotokan.DualKeyRatificationRequired);
+        Assert.True(shotokan.MinimumExaminerSigners >= 2);
+        Assert.True(shotokan.Ranks.Length >= 10);
+    }
+
+    [Fact]
+    public void Macos_Application_Name_And_Zero_Legacy_Keychain_Calls_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var appAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "App.axaml"));
+        var appCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "App.axaml.cs"));
+        var desktopProgram = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Desktop", "Program.cs"));
+        var macInfoPlist = File.ReadAllText(Path.Combine(appRoot, "packaging", "macos", "Info.plist"));
+
+        Assert.Contains("Name=\"Godha\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("Name = \"Godha\";", appCs, StringComparison.Ordinal);
+        Assert.Contains("Name = \"Godha\";", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("InnvtDesktopBootstrap.StartDesktopLifetime", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("new(\"godha\", \"Godha\", \"com.godha.app\")", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("InnvtDesktopLifecycleCoordinator", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("DesktopShutdownDrainCoordinator", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("<key>CFBundleName</key>", macInfoPlist, StringComparison.Ordinal);
+        Assert.Contains("<key>CFBundleDisplayName</key>", macInfoPlist, StringComparison.Ordinal);
+        Assert.Contains("<string>Godha</string>", macInfoPlist, StringComparison.Ordinal);
+        Assert.DoesNotContain("Avalonia Application", macInfoPlist, StringComparison.OrdinalIgnoreCase);
+
+        string[] forbiddenTokens =
+        [
+            "Avalonia Application",
+            "SecItemAdd",
+            "SecItemCopyMatching",
+            "SecItemDelete",
+            "SecItemUpdate",
+            "SecKeychain",
+            "kSecClass",
+            "ISecureStorage",
+            "X509Store",
+        ];
+
+        var violations = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is not (".cs" or ".axaml" or ".plist"))
+                continue;
+
+            var rel = Path.GetRelativePath(appRoot, file);
+            var content = File.ReadAllText(file);
+            foreach (var token in forbiddenTokens)
+            {
+                if (content.Contains(token, StringComparison.OrdinalIgnoreCase))
+                    violations.Add($"{rel} contains forbidden token '{token}'");
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void SnV_P0_2_ConstantTime_Pqc_Crypto_And_Step10_ConsumerMode_Pinning_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var ed25519Source = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Crypto", "GodhaEd25519.cs"));
+        var buildProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Build.props"));
+        var pkgProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Packages.props"));
+        var coreCsproj = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Godha.Core.csproj"));
+
+        // SnV P0-2: zero hand-rolled BigInteger scalar arithmetic; constant-time BouncyCastlePqcCryptoProvider + ZeroMemory
+        Assert.DoesNotContain("BigInteger", ed25519Source, StringComparison.Ordinal);
+        Assert.DoesNotContain("System.Numerics", ed25519Source, StringComparison.Ordinal);
+        Assert.Contains("BouncyCastlePqcCryptoProvider", ed25519Source, StringComparison.Ordinal);
+        Assert.Contains("CryptographicOperations.ZeroMemory", ed25519Source, StringComparison.Ordinal);
+        Assert.Contains("InnvtPqcSignatureAlgorithm.CompositeEd25519MlDsa87", ed25519Source, StringComparison.Ordinal);
+
+        // Step 10: Innvt.ConsumerMode.props + CentralPackageTransitivePinningEnabled=true + Innvt.Framework.Contracts.Crypto
+        Assert.Contains("Innvt.ConsumerMode.props", buildProps, StringComparison.Ordinal);
+        Assert.Contains("<CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>", pkgProps, StringComparison.Ordinal);
+        Assert.Contains("Innvt.Framework.Contracts.Crypto", coreCsproj, StringComparison.Ordinal);
+        Assert.Contains("BouncyCastle.Cryptography", coreCsproj, StringComparison.Ordinal);
+        Assert.Contains("Microsoft.Bcl.Cryptography", coreCsproj, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SnV_207_Deterministic_Key_Derivation_Restricted_To_Fixtures_Only()
+    {
+        var appRoot = ResolveAppRoot();
+
+        // 1. Both deterministic label helpers MUST be internal (not public) and guarded with [Obsolete(DiagnosticId = "GODHA001")]
+        foreach (var methodName in new[] { "FromDeterministicLabel", "FromMlDsa87DeterministicLabel" })
+        {
+            var method = typeof(GodhaEd25519).GetMethod(
+                methodName,
+                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+            Assert.NotNull(method);
+            Assert.True(method!.IsAssembly && !method.IsPublic, $"{methodName} must be internal (fixture-only), never public.");
+
+            var obsolete = method.GetCustomAttribute<ObsoleteAttribute>();
+            Assert.NotNull(obsolete);
+            Assert.Equal("GODHA001", obsolete!.DiagnosticId);
+        }
+
+        // 2. Live issuance in FoliumCredentialBridgeService MUST NOT call deterministic key derivation
+        //    and MUST use non-key unbound subject URIs (urn:godha:athlete:...)
+        var bridgeSource = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "FoliumCredentialBridgeService.cs"));
+        var liveSectionIdx = bridgeSource.IndexOf("public static FoliumCredentialExportResult ExportVerifiedAchievement", StringComparison.Ordinal);
+        Assert.True(liveSectionIdx > 0, "Could not locate ExportVerifiedAchievement in FoliumCredentialBridgeService.cs");
+
+        var liveSection = bridgeSource[liveSectionIdx..];
+        Assert.DoesNotContain("FromDeterministicLabel", liveSection, StringComparison.Ordinal);
+        Assert.DoesNotContain("FromMlDsa87DeterministicLabel", liveSection, StringComparison.Ordinal);
+        Assert.DoesNotContain("godha:holder:", bridgeSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("godha:examiner:", bridgeSource, StringComparison.Ordinal);
+        Assert.Contains("urn:godha:athlete:", bridgeSource, StringComparison.Ordinal);
+
+        // 3. No other source file under Repositories/App/src may invoke deterministic key derivation
+        foreach (var csFile in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        {
+            var fileName = Path.GetFileName(csFile);
+            if (fileName is "GodhaEd25519.cs" or "FoliumCredentialBridgeService.cs")
+                continue;
+
+            var content = File.ReadAllText(csFile);
+            Assert.DoesNotContain("FromDeterministicLabel", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("FromMlDsa87DeterministicLabel", content, StringComparison.Ordinal);
+        }
+    }
+}

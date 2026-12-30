@@ -1,0 +1,163 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Godha / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fw="using:Innvt.Framework.Avalonia.Controls"
+             xmlns:views="using:Godha.UI.Views"
+             x:Name="ShellRoot"
+             x:Class="Godha.UI.Views.MainShellView">
+  <!-- Kinetic Championship Volt & Stadium Carbon Glassmorphism atmospheric spatial backdrop -->
+  <Grid Background="{DynamicResource GodhaBackdropGradient}">
+    <Border Background="{DynamicResource GodhaOrbVolt}" IsHitTestVisible="False" />
+    <Border Background="{DynamicResource GodhaOrbSlate}" IsHitTestVisible="False" />
+    <Border Background="{DynamicResource GodhaOrbCrimson}" IsHitTestVisible="False" />
+
+    <!-- Canonical InnvtSpatialShell — ZERO local shell forks! -->
+    <fw:InnvtSpatialShell x:Name="SpatialShell"
+                          Margin="10"
+                          AppName="Godha"
+                          AppIconId="focus"
+                          ActiveSectionTitle="{Binding ActiveSectionTitle}"
+                          ActiveNavId="{Binding ActiveNavId, Mode=TwoWay}"
+                          PrimaryNavHeader="ARENA WORKSPACE"
+                          PrimaryNavItems="{Binding PrimaryNavItems}"
+                          CollectionsTitle="ACTIVE DISCIPLINES"
+                          CollectionItems="{Binding CollectionItems}"
+                          SearchPlaceholder="Search athletes, lanes, ISSF rules, or matches… (⌘K)"
+                          SearchCommand="{Binding ToggleQuickSearchCommand}"
+                          AskAvaLabel="Ask Ava Coach"
+                          AskAvaBadge="Indic+50"
+                          ShowAskAva="True"
+                          AskAvaCommand="{Binding ToggleAskAvaCommand}"
+                          IsAskAvaActive="{Binding IsAskAvaOpen, Mode=OneWay}"
+                          SettingsLabel="Vault &amp; Settings"
+                          SettingsCommand="{Binding OpenSettingsCommand}"
+                          IsSettingsActive="{Binding IsSettingsActive, Mode=OneWay}"
+                          WorkspaceName="Kozhikode Centre"
+                          WorkspaceStatus="SQLCipher · Offline"
+                          WorkspaceInitials="RD"
+                          WorkspaceCommand="{Binding OpenTrainingCentreCommand}"
+                          IsSolid="{Binding IsSolidGlass}"
+                          ShowSimulatedTrafficLights="{Binding ShowSimulatedTrafficLights}"
+                          ReserveMacOsTrafficLightInset="False"
+                          ShellCornerRadius="20">
+      <fw:InnvtSpatialShell.TopActions>
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Classes="godha-chip-verified" VerticalAlignment="Center" Padding="10,5" IsVisible="{Binding !IsCompactViewport}">
+            <TextBlock Text="100% OFFLINE · SHA-256" FontSize="10.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource GodhaVerifiedBrush}" />
+          </Border>
+          <Button Classes="subtle compact"
+                  Content="{Binding ThemeToggleLabel}"
+                  Command="{Binding ToggleThemeCommand}"
+                  MinWidth="54"
+                  AutomationProperties.Name="Toggle Dark and Light Stadium Theme" />
+          <Button Classes="primary compact"
+                  Content="+ Open Range"
+                  Command="{Binding OpenRangeDeskCommand}"
+                  IsVisible="{Binding !IsCompactViewport}"
+                  AutomationProperties.Name="Open Live Escores Range Desk" />
+        </StackPanel>
+      </fw:InnvtSpatialShell.TopActions>
+
+      <fw:InnvtSpatialShell.MainContent>
+        <Grid FlowDirection="{Binding ActiveFlowDirection}">
+          <views:CommandHomeView IsVisible="{Binding IsCommandHomeVisible}" />
+          <views:TrainingCentreView IsVisible="{Binding IsTrainingCentreVisible}" />
+          <views:EscoresRangeView IsVisible="{Binding IsEscoresRangeVisible}" />
+          <views:ChampionshipFinalsView IsVisible="{Binding IsChampionshipsVisible}" />
+          <views:PerformanceLabView IsVisible="{Binding IsPerformanceLabVisible}" />
+          <views:VerifiedVaultView IsVisible="{Binding IsVaultOrSettingsVisible}" />
+
+          <!-- Floating Zone-3 Offline Quick Command & Search Palette (Cmd/Ctrl+K) -->
+          <Border Classes="godha-popover"
+                  IsVisible="{Binding IsQuickSearchOpen}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Top"
+                  Width="480"
+                  MaxWidth="520"
+                  Margin="16,12,16,16"
+                  AutomationProperties.Name="Quick Arena Search and Command Palette">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="QuickSearchTextBox"
+                         Text="{Binding QuickSearchQuery, Mode=TwoWay}"
+                         PlaceholderText="Jump to Ananya, Protest #P-04, CYL-14, ACWR, Folium, or Shotokan…"
+                         AutomationProperties.Name="Arena Quick Search Input"
+                         MinHeight="34" Padding="10,6" />
+                <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                        Command="{Binding CloseActiveOverlayCommand}"
+                        AutomationProperties.Name="Close Quick Search Palette" MinWidth="28" MinHeight="28" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding QuickSearchResults}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Classes="godha-tile-btn"
+                            Padding="10,8"
+                            Margin="0,0,0,6"
+                            Command="{Binding #ShellRoot.DataContext.ExecuteQuickSearchMatchCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Title}">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Subtitle}" FontSize="11" Opacity="0.74" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Classes="godha-chip-volt" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding CategoryBadge}" FontSize="9.5" FontWeight="Bold"
+                                     Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                        </Border>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="Shortcuts: ⌘1–6 Sections · ⌘K Search · ⌘J Ask Ava · ⌘⇧T Theme · ⌘⇧G Glass · Esc Close"
+                         FontSize="10.5" Opacity="0.64" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <!-- Floating Zone-3 Ask Ava Local Sports Coach Drawer -->
+          <Border Classes="godha-popover"
+                  IsVisible="{Binding IsAskAvaOpen}"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Bottom"
+                  MaxWidth="390"
+                  Margin="14,16,14,70"
+                  AutomationProperties.Name="Ask Ava Local Coach Drawer">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Width="24" Height="24" CornerRadius="8" Margin="0,0,8,0"
+                        Background="{DynamicResource InnvtAccentSoftBrush}"
+                        VerticalAlignment="Center">
+                  <ContentControl x:Name="AskAvaDrawerMarkHost" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="1">
+                  <TextBlock x:Name="AskAvaDrawerTitle" Text="Ask Ava · Local Biomechanics Coach" FontSize="13" FontWeight="SemiBold" />
+                  <TextBlock Text="MemKernel U &gt; T &gt; A · Advisory Only [A]" FontSize="11" Opacity="0.72" />
+                </StackPanel>
+                <Button Grid.Column="2" Classes="subtle icon-only" Content="✕"
+                        Command="{Binding ToggleAskAvaCommand}"
+                        AutomationProperties.Name="Close Ask Ava Drawer" MinWidth="28" MinHeight="28" />
+              </Grid>
+              <Border Classes="godha-card-compact">
+                <TextBlock Text="{Binding AskAvaResponse}" FontSize="12.5" TextWrapping="Wrap" />
+              </Border>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="AskAvaPromptTextBox"
+                         Text="{Binding AskAvaPrompt, Mode=TwoWay}"
+                         PlaceholderText="Ask about hold stability, ACWR, or ISSF rules…"
+                         AutomationProperties.Name="Ask Ava Coaching Question Input"
+                         MinHeight="34" Padding="10,6" />
+                <Button Grid.Column="1" Classes="primary" Content="Ask"
+                        Command="{Binding SendAskAvaCommand}"
+                        AutomationProperties.Name="Submit Coaching Question to Ava" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </fw:InnvtSpatialShell.MainContent>
+    </fw:InnvtSpatialShell>
+  </Grid>
+</UserControl>
