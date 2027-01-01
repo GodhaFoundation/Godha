@@ -8,6 +8,8 @@ using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Contracts.Avalonia;
 using Innvt.Framework.Core.Onboarding;
+using Innvt.Framework.Core.Recovery;
+using Microsoft.Data.Sqlite;
 
 namespace Godha.UI.Services;
 
@@ -54,6 +56,77 @@ public sealed class InMemoryGodhaOnboardingStateStore : IInnvtOnboardingStateSto
 
     public void Reset() => _state = InnvtOnboardingState.Empty;
 }
+
+/// <summary>
+/// Lazy-opening wrapper around <see cref="InnvtOnboardingStateStore"/> used by live startup so
+/// corrupted or inaccessible profile directories route cleanly into Wave 34 Startup Recovery
+/// without crashing, and automatically persist fresh onboarding state once archived or recovered.
+/// </summary>
+public sealed class DeferredLiveGodhaOnboardingStateStore : IInnvtOnboardingStateStore
+{
+    private readonly string _stateDirectory;
+    private InnvtOnboardingStateStore? _inner;
+
+    public DeferredLiveGodhaOnboardingStateStore(string stateDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
+        _stateDirectory = Path.GetFullPath(stateDirectory);
+    }
+
+    public InnvtOnboardingState Load()
+    {
+        try
+        {
+            _inner ??= new InnvtOnboardingStateStore(_stateDirectory);
+            return _inner.Load();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
+        {
+            return InnvtOnboardingState.Empty;
+        }
+    }
+
+    public void Save(InnvtOnboardingState state)
+    {
+        _inner ??= new InnvtOnboardingStateStore(_stateDirectory);
+        _inner.Save(state);
+    }
+
+    public void Reset()
+    {
+        try
+        {
+            _inner ??= new InnvtOnboardingStateStore(_stateDirectory);
+            _inner.Reset();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
+        {
+            _inner = null;
+        }
+    }
+}
+
+/// <summary>
+/// Diagnostic payload emitted when startup storage health verification fails, routed into
+/// Framework Wave 34 <c>InnvtStartupRecoveryHost</c> with technical details collapsed by default.
+/// </summary>
+public sealed record GodhaStartupStorageFailure(
+    InnvtStartupRecoveryReason Reason,
+    string Diagnostics,
+    string? ProfileDirectory = null,
+    string? ArchivePreviewPath = null);
+
+/// <summary>
+/// Outcome of safely archiving an existing Godha profile directory via Framework's
+/// <see cref="ProfileArchiveCoordinator"/> and resetting onboarding state via
+/// <see cref="IInnvtOnboardingGate.ResetForFreshStart"/>.
+/// </summary>
+public sealed record GodhaArchiveResetOutcome(
+    bool Succeeded,
+    string? ArchiveDirectoryPath,
+    string? ReceiptPath,
+    IReadOnlyList<string> ArchivedRelativeFiles,
+    string? ErrorDiagnostics = null);
 
 /// <summary>
 /// Outcome of executing a CNSA 2.0 Post-Quantum encrypted backup (<c>INNVTKE1</c> ML-KEM-1024 +
@@ -129,7 +202,66 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
 
     public string CurrentAppVersion => _currentAppVersion;
     public string LocalFallbackRoot => _localFallbackRoot;
+    public string ProfileRootDirectory => _localFallbackRoot;
     public InnvtOnboardingState CurrentState => _gate.CurrentState;
+
+    public static bool RequiresInitialTermsAcceptance(string? termsAcceptedVersion) =>
+        InnvtOnboardingState.RequiresInitialTermsAcceptance(termsAcceptedVersion);
+
+    public InnvtOnboardingState ResetForFreshStart() => _gate.ResetForFreshStart();
+
+    public GodhaArchiveResetOutcome ArchiveProfileAndResetOnboarding(
+        string? profileDirectory = null,
+        string? archiveParentDirectory = null)
+    {
+        var targetProfile = string.IsNullOrWhiteSpace(profileDirectory)
+            ? _localFallbackRoot
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
+
+        var archiveResult = ProfileArchiveCoordinator.ArchiveProfile(
+            profileDirectory: targetProfile,
+            archiveParentDirectory: archiveParentDirectory);
+
+        if (!archiveResult.Succeeded)
+        {
+            return new GodhaArchiveResetOutcome(
+                Succeeded: false,
+                ArchiveDirectoryPath: archiveResult.ArchiveDirectoryPath,
+                ReceiptPath: archiveResult.ReceiptPath,
+                ArchivedRelativeFiles: archiveResult.ArchivedRelativeFiles,
+                ErrorDiagnostics: archiveResult.ErrorMessage ?? "Profile archive failed.");
+        }
+
+        _gate.ResetForFreshStart();
+        return new GodhaArchiveResetOutcome(
+            Succeeded: true,
+            ArchiveDirectoryPath: archiveResult.ArchiveDirectoryPath,
+            ReceiptPath: archiveResult.ReceiptPath,
+            ArchivedRelativeFiles: archiveResult.ArchivedRelativeFiles);
+    }
+
+    public static GodhaStartupStorageFailure? CheckStartupStorageHealth(
+        string stateDirectory,
+        string profileDirectory)
+    {
+        try
+        {
+            var probeStore = new InnvtOnboardingStateStore(stateDirectory);
+            _ = probeStore.Load();
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
+        {
+            var archivePreview = Path.Combine(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory)),
+                ProfileArchiveCoordinator.DefaultArchiveFolderName);
+            return new GodhaStartupStorageFailure(
+                Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                Diagnostics: $"Startup storage check failed ({ex.GetType().Name}): {ex.Message}",
+                ProfileDirectory: profileDirectory,
+                ArchivePreviewPath: archivePreview);
+        }
+    }
 
     public static IReadOnlyList<InnvtOnboardingStoryItem> BuildStoryItems()
     {

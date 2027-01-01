@@ -150,4 +150,60 @@ public sealed class GodhaWave33OnboardingAndBackupTests
                 Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Wave34_OpenSource_Contract_ResetForFreshStart_And_LegacyTerms_Guard_Enforced()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"godha-wave34-oss-{Guid.NewGuid():N}");
+        try
+        {
+            Assert.True(GodhaOssOnboardingAdapter.RequiresInitialTermsAcceptance(null));
+            Assert.True(GodhaOssOnboardingAdapter.RequiresInitialTermsAcceptance("  "));
+            Assert.True(GodhaOssOnboardingAdapter.RequiresInitialTermsAcceptance("legacy-2026"));
+            Assert.True(GodhaOssOnboardingAdapter.RequiresInitialTermsAcceptance("LEGACY-pre-wave33"));
+            Assert.False(GodhaOssOnboardingAdapter.RequiresInitialTermsAcceptance(GodhaOnboardingContentCatalog.CurrentTermsVersion));
+
+            var adapter = GodhaOssOnboardingAdapter.CreateFileBacked(tempDir);
+
+            // 1. Persisted legacy-* terms version MUST NEVER bypass Wave 33 Visual Onboarding
+            adapter.CompleteOnboarding(
+                InnvtContractBackupProvider.LocalOnly,
+                InnvtContractBackupCadence.Daily,
+                currentAppVersion: "0.1.0",
+                acceptedTermsVersion: "legacy-2026-pre-wave33");
+            Assert.Equal(
+                InnvtContractStartupRoute.FirstTimeOnboarding,
+                adapter.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+
+            var reloadedLegacy = GodhaOssOnboardingAdapter.CreateFileBacked(tempDir);
+            Assert.Equal(
+                InnvtContractStartupRoute.FirstTimeOnboarding,
+                reloadedLegacy.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+
+            // 2. Completing with current terms -> WorkspaceReady; ResetForFreshStart() -> FirstTimeOnboarding
+            reloadedLegacy.CompleteOnboarding(
+                InnvtContractBackupProvider.LocalOnly,
+                InnvtContractBackupCadence.Daily,
+                currentAppVersion: "0.1.0",
+                acceptedTermsVersion: GodhaOnboardingContentCatalog.CurrentTermsVersion);
+            Assert.Equal(
+                InnvtContractStartupRoute.WorkspaceReady,
+                reloadedLegacy.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+
+            reloadedLegacy.ResetForFreshStart();
+            Assert.Equal(
+                InnvtContractStartupRoute.FirstTimeOnboarding,
+                reloadedLegacy.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+
+            var reloadedAfterReset = GodhaOssOnboardingAdapter.CreateFileBacked(tempDir);
+            Assert.Equal(
+                InnvtContractStartupRoute.FirstTimeOnboarding,
+                reloadedAfterReset.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

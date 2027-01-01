@@ -2,6 +2,10 @@
 // Copyright 2026 Godha / Innvt contributors.
 
 using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -16,9 +20,11 @@ using Godha.UI.Views;
 using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Contracts.Onboarding;
 using Innvt.Framework.Core.Lifecycle;
 using Innvt.Framework.Core.Onboarding;
+using Innvt.Framework.Core.Recovery;
 using SkiaSharp;
 
 namespace Godha.UI.Tests;
@@ -347,8 +353,9 @@ public sealed class GodhaSpatialShellTests
                 Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.InnvtOneFuture && l.IsComingSoon);
 
                 var view1 = new MainShellView { DataContext = vm1 };
+                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, view1.StartupGateHostControl.ActiveStage);
                 Assert.True(view1.OnboardingFlowHost.IsVisible);
-                Assert.False(view1.Shell.IsVisible);
+                Assert.False(vm1.IsWorkspaceVisible);
 
                 // Terms card MUST start collapsed by default
                 using (var welcomeDesktopBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
@@ -467,6 +474,208 @@ public sealed class GodhaSpatialShellTests
                 // 5. Apache-2.0 OpenSource fallback view constructs cleanly
                 var ossView = GodhaOssOnboardingFactory.CreateOssOnboardingView();
                 Assert.Equal(InnvtContractBackupProvider.LocalOnly, ossView.SelectedProvider);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Wave34_Calm_Startup_Recovery_SingleSurface_CollapsedDetails_ArchiveReset_LegacyTerms_And_Quit_Pass_And_Render_2x()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave34-ui-{Guid.NewGuid():N}");
+        var profileDir = Path.Combine(tempRoot, "profile");
+        var stateDir = Path.Combine(profileDir, "Onboarding");
+        var backupRoot = Path.Combine(tempRoot, "backups");
+        Directory.CreateDirectory(stateDir);
+        Directory.CreateDirectory(backupRoot);
+
+        try
+        {
+            // Seed existing profile artifacts & a completed onboarding state to verify Archive & Start Fresh
+            var sampleVaultFile = Path.Combine(profileDir, "godha-arena.db");
+            File.WriteAllText(sampleVaultFile, "simulated-unreadable-profile-payload");
+
+            var completedStore = new InnvtOnboardingStateStore(stateDir);
+            completedStore.Save(new InnvtOnboardingState
+            {
+                SchemaVersion = InnvtOnboardingState.CurrentSchemaVersion,
+                OnboardingCompleted = true,
+                TermsAcceptedVersion = GodhaOnboardingContentCatalog.CurrentTermsVersion,
+                TermsAcceptedUtc = new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero),
+                LastSeenAppVersion = "0.1.0",
+                BackupProvider = InnvtBackupProvider.LocalOnly,
+                BackupCadence = InnvtBackupCadence.Daily,
+            });
+
+            HeadlessAvaloniaHarness.RunOnUiThread(() =>
+            {
+                var outDir = ResolveArtifactsParityDir();
+                var simulateFailure = true;
+                GodhaStartupStorageFailure? CheckStorage() => simulateFailure
+                    ? new GodhaStartupStorageFailure(
+                        Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                        Diagnostics: "Storage open error (SQLite code 26): file is locked or unreadable at godha-arena.db",
+                        ProfileDirectory: profileDir,
+                        ArchivePreviewPath: Path.Combine(profileDir, ProfileArchiveCoordinator.DefaultArchiveFolderName))
+                    : null;
+
+                var liveStore = new InnvtOnboardingStateStore(stateDir);
+                using var vm = new GodhaShellViewModel(
+                    onboardingStateStore: liveStore,
+                    backupLocationResolver: null,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: backupRoot,
+                    persistBackupsToDisk: false,
+                    startupHealthCheck: CheckStorage,
+                    profileDirectoryForRecovery: profileDir);
+
+                // 1. Starts synchronously in StartupRecovery with strict single-surface exclusivity
+                Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+                Assert.True(vm.IsStartupRecoveryVisible);
+                Assert.False(vm.IsWorkspaceVisible);
+                Assert.False(vm.IsFirstRunOnboardingVisible);
+                Assert.False(vm.IsWhatsNewOverlayVisible);
+
+                var view = new MainShellView { DataContext = vm };
+                Assert.Equal(InnvtStartupStage.StartupRecovery, view.StartupGateHostControl.ActiveStage);
+
+                // Render Desktop Dark, Desktop Light, and Mobile Dark Retina 2x screenshots
+                using (var darkBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "12-desktop-wave34-startup-recovery-dark-2x.png")))
+                {
+                    Assert.Equal(2560, darkBmp.Width);
+                    AssertNonBlankVisual(darkBmp, "Wave 34 Desktop Dark Startup Recovery");
+                }
+
+                // Verify single-surface layer exclusivity inside InnvtStartupGateOverlayHost
+                var gateLayers = view.StartupGateHostControl.GetVisualDescendants().OfType<ContentControl>().ToList();
+                var recoveryLayer = gateLayers.First(c => c.Name == "PART_StartupRecoveryLayer");
+                var workspaceLayer = gateLayers.First(c => c.Name == "PART_WorkspaceLayer");
+                var onboardingLayer = gateLayers.First(c => c.Name == "PART_OnboardingLayer");
+                var whatsNewLayer = gateLayers.First(c => c.Name == "PART_WhatsNewLayer");
+                Assert.True(recoveryLayer.IsVisible && recoveryLayer.IsEnabled);
+                Assert.False(workspaceLayer.IsVisible || workspaceLayer.IsEnabled);
+                Assert.False(onboardingLayer.IsVisible || onboardingLayer.IsEnabled);
+                Assert.False(whatsNewLayer.IsVisible || whatsNewLayer.IsEnabled);
+
+                // Verify Godha logo badge mounted, MaxWidth <= 580, collapsed technical details by default, and zero jargon in visible copy
+                var recoveryHost = view.StartupRecoveryHostControl;
+                var surface = recoveryHost.GetVisualDescendants().OfType<GlassSurface>().First(s => s.Name == "PART_RecoverySurface");
+                var logoHost = recoveryHost.GetVisualDescendants().OfType<ContentControl>().First(c => c.Name == "PART_RecoveryLogoHost");
+                var techCard = recoveryHost.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_TechnicalDetailsCard");
+                var techToggle = recoveryHost.GetVisualDescendants().OfType<ToggleButton>().First(t => t.Name == "PART_TechnicalDetailsToggle");
+                var techBody = recoveryHost.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_TechnicalDetailsBody");
+                var errorTitle = recoveryHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
+                var errorSummary = recoveryHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorSummary");
+
+                Assert.True(surface.Bounds.Width <= 581.0);
+                Assert.True(logoHost.IsVisible);
+                Assert.True(techCard.IsVisible);
+                Assert.False(recoveryHost.IsTechnicalDetailsExpanded);
+                Assert.False(techBody.IsVisible);
+
+                // Expand and collapse technical details disclosure
+                techToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(recoveryHost.IsTechnicalDetailsExpanded);
+                Assert.True(techBody.IsVisible);
+                techToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(recoveryHost.IsTechnicalDetailsExpanded);
+                Assert.False(techBody.IsVisible);
+
+                // Visible copy must have zero keychain/sqlcipher/vault jargon across all reasons
+                foreach (var reason in Enum.GetValues<InnvtStartupRecoveryReason>())
+                {
+                    vm.StartupRecoveryReason = reason;
+                    Dispatcher.UIThread.RunJobs();
+                    var titleText = errorTitle.Text ?? string.Empty;
+                    var summaryText = errorSummary.Text ?? string.Empty;
+                    foreach (var jargon in new[] { "keychain", "sqlcipher", "vault" })
+                    {
+                        Assert.DoesNotContain(jargon, titleText, StringComparison.OrdinalIgnoreCase);
+                        Assert.DoesNotContain(jargon, summaryText, StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+                vm.StartupRecoveryReason = InnvtStartupRecoveryReason.ProfileCorruptOrLocked;
+
+                // Render Desktop Light and Mobile Dark views
+                using (var lightBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view, 1280, 800, ThemeVariant.Light, Path.Combine(outDir, "13-desktop-wave34-startup-recovery-light-2x.png")))
+                {
+                    Assert.Equal(2560, lightBmp.Width);
+                    AssertNonBlankVisual(lightBmp, "Wave 34 Desktop Light Startup Recovery");
+                }
+
+                using (var mobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "14-mobile-wave34-startup-recovery-dark-2x.png")))
+                {
+                    Assert.Equal(786, mobileBmp.Width);
+                    AssertNonBlankVisual(mobileBmp, "Wave 34 Mobile 393x852 Dark Startup Recovery");
+                }
+
+                // 2. Retry while still failing keeps recovery open with calm non-jargon status
+                vm.RetryStartupRecoveryCommand.Execute(null);
+                Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+                Assert.NotNull(vm.StartupRecoveryStatusMessage);
+                foreach (var jargon in new[] { "keychain", "sqlcipher", "vault" })
+                {
+                    Assert.DoesNotContain(jargon, vm.StartupRecoveryStatusMessage!, StringComparison.OrdinalIgnoreCase);
+                }
+
+                // 3. Quit remains non-blocking even during busy state
+                var quitCount = 0;
+                vm.QuitRequested += (_, _) => quitCount++;
+                vm.IsStartupRecoveryBusy = true;
+                vm.QuitFromStartupRecoveryCommand.Execute(null);
+                Assert.Equal(1, quitCount);
+                vm.IsStartupRecoveryBusy = false;
+
+                // 4. Archive & Start Fresh moves existing profile safely + calls IInnvtOnboardingGate.ResetForFreshStart() -> FirstTimeOnboarding
+                simulateFailure = false;
+                vm.ArchiveAndStartFreshCommand.Execute(null);
+                Assert.NotNull(vm.LastArchiveResetOutcome);
+                Assert.True(vm.LastArchiveResetOutcome!.Succeeded);
+                Assert.True(File.Exists(vm.LastArchiveResetOutcome.ReceiptPath));
+                Assert.False(File.Exists(sampleVaultFile));
+                Assert.Contains("godha-arena.db", vm.LastArchiveResetOutcome.ArchivedRelativeFiles);
+
+                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vm.StartupRoute);
+                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
+                Assert.True(vm.IsFirstRunOnboardingVisible);
+                Assert.False(vm.IsStartupRecoveryVisible);
+                Assert.False(vm.IsWorkspaceVisible);
+
+                // Cold reload after Archive & Start Fresh also evaluates to FirstTimeOnboarding
+                var reloadedAfterArchive = new InnvtOnboardingStateStore(stateDir);
+                using var vmAfterArchive = new GodhaShellViewModel(reloadedAfterArchive, null, "0.1.0", backupRoot, persistBackupsToDisk: false);
+                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vmAfterArchive.StartupRoute);
+                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vmAfterArchive.ActiveStartupStage);
+
+                // 5. Legacy "legacy-*" terms version NEVER silently bypasses Wave 33 Visual Onboarding
+                var legacyStateDir = Path.Combine(tempRoot, "legacy-state");
+                var legacyStore = new InnvtOnboardingStateStore(legacyStateDir);
+                legacyStore.Save(new InnvtOnboardingState
+                {
+                    SchemaVersion = InnvtOnboardingState.CurrentSchemaVersion,
+                    OnboardingCompleted = true,
+                    TermsAcceptedVersion = "legacy-2026-pre-wave33",
+                    TermsAcceptedUtc = new DateTimeOffset(2026, 12, 28, 0, 0, 0, TimeSpan.Zero),
+                    LastSeenAppVersion = "0.1.0",
+                    BackupProvider = InnvtBackupProvider.LocalOnly,
+                    BackupCadence = InnvtBackupCadence.Daily,
+                });
+
+                Assert.True(GodhaOnboardingCoordinator.RequiresInitialTermsAcceptance("legacy-2026-pre-wave33"));
+                using var vmLegacy = new GodhaShellViewModel(legacyStore, null, "0.1.0", backupRoot, persistBackupsToDisk: false);
+                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vmLegacy.StartupRoute);
+                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vmLegacy.ActiveStartupStage);
+                Assert.True(vmLegacy.IsFirstRunOnboardingVisible);
+                Assert.False(vmLegacy.IsWorkspaceVisible);
             });
         }
         finally

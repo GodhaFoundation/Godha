@@ -8,9 +8,13 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Core.Onboarding;
+using Innvt.Framework.Core.Recovery;
+using Microsoft.Data.Sqlite;
 using Godha.Core.Domain;
 using Godha.Core.Services;
 using Godha.Infrastructure.Memory;
@@ -37,6 +41,9 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     private readonly GodhaMemKernelService _memKernel;
     private readonly GodhaConnectService _connectService;
     private readonly GodhaOnboardingCoordinator _onboardingCoordinator;
+    private readonly Func<GodhaStartupStorageFailure?>? _startupHealthCheck;
+    private readonly Func<string, GodhaArchiveResetOutcome>? _archiveProfileAction;
+    private readonly string _profileDirectoryForRecovery;
     private readonly bool _persistBackupsToDisk;
     private readonly string _connectPublishableKey;
     private readonly CancellationTokenSource _lifetimeCts = new();
@@ -48,11 +55,24 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     private int _protestCounter = 4;
     private bool _disposed;
 
+    public event EventHandler? QuitRequested;
+
+    [ObservableProperty] private InnvtStartupStage _activeStartupStage = InnvtStartupStage.Workspace;
     [ObservableProperty] private InnvtStartupRouteDecision _startupRoute = InnvtStartupRouteDecision.WorkspaceReady;
     [ObservableProperty] private bool _isFirstRunOnboardingVisible;
     [ObservableProperty] private bool _isWhatsNewOverlayVisible;
     [ObservableProperty] private bool _isBackupSettingsOverlayVisible;
     [ObservableProperty] private bool _isTermsSettingsOverlayVisible;
+    [ObservableProperty] private InnvtStartupRecoveryReason _startupRecoveryReason = InnvtStartupRecoveryReason.ProfileCorruptOrLocked;
+    [ObservableProperty] private string? _startupRecoveryTitle;
+    [ObservableProperty] private string? _startupRecoverySummary;
+    [ObservableProperty] private string? _startupRecoveryDiagnostics;
+    [ObservableProperty] private string? _startupRecoveryArchivePreview;
+    [ObservableProperty] private bool _canRetryStartupRecovery = true;
+    [ObservableProperty] private bool _canArchiveAndStartFresh = true;
+    [ObservableProperty] private bool _isStartupRecoveryBusy;
+    [ObservableProperty] private string? _startupRecoveryBusyMessage;
+    [ObservableProperty] private string? _startupRecoveryStatusMessage;
     [ObservableProperty] private InnvtBackupProvider _selectedBackupProvider = InnvtBackupProvider.LocalOnly;
     [ObservableProperty] private string? _backupCustomPath;
     [ObservableProperty] private InnvtBackupCadence _selectedBackupCadence = InnvtBackupCadence.Daily;
@@ -139,6 +159,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public InnvtWhatsNewRelease CurrentWhatsNewRelease { get; }
     public IReadOnlyList<InnvtDetectedBackupLocation> DetectedBackupLocations { get; }
     public GodhaBackupRunOutcome? LastBackupOutcome { get; private set; }
+    public GodhaArchiveResetOutcome? LastArchiveResetOutcome { get; private set; }
 
     public string OnboardingHeadline => GodhaOnboardingContentCatalog.WelcomeHeadline;
     public string OnboardingSubtitle => GodhaOnboardingContentCatalog.WelcomeSubtitle;
@@ -146,7 +167,8 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public string OnboardingFullAgreementText => GodhaOnboardingContentCatalog.FullAgreementText;
     public string CurrentAppVersion => _onboardingCoordinator.CurrentAppVersion;
     public InnvtOnboardingState OnboardingState => _onboardingCoordinator.CurrentState;
-    public bool IsWorkspaceVisible => !IsFirstRunOnboardingVisible;
+    public bool IsStartupRecoveryVisible => ActiveStartupStage == InnvtStartupStage.StartupRecovery;
+    public bool IsWorkspaceVisible => ActiveStartupStage == InnvtStartupStage.Workspace;
     public bool IsQuickStartEscoresSelected => string.Equals(SelectedQuickStartFocus, "range", StringComparison.Ordinal);
     public bool IsQuickStartCentreSelected => string.Equals(SelectedQuickStartFocus, "centre", StringComparison.Ordinal);
     public bool IsQuickStartShotokanSelected => string.Equals(SelectedQuickStartFocus, "vault", StringComparison.Ordinal);
@@ -166,11 +188,15 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         InnvtBackupLocationResolver? backupLocationResolver = null,
         string? currentAppVersion = null,
         string? localBackupFallbackRoot = null,
-        bool persistBackupsToDisk = true)
+        bool persistBackupsToDisk = true,
+        Func<GodhaStartupStorageFailure?>? startupHealthCheck = null,
+        string? profileDirectoryForRecovery = null,
+        Func<string, GodhaArchiveResetOutcome>? archiveProfileAction = null)
     {
         ArgumentNullException.ThrowIfNull(onboardingStateStore);
 
-        // Synchronous Zero-Flash 3-State Startup Gate evaluated BEFORE mounting UI
+        // Synchronous Zero-Flash 4-Stage Startup Gate evaluated BEFORE mounting UI
+        // (StartupRecovery -> FirstTimeOnboarding -> WhatsNew -> Workspace)
         _onboardingCoordinator = new GodhaOnboardingCoordinator(
             onboardingStateStore,
             backupLocationResolver,
@@ -178,6 +204,11 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             currentAppVersion: currentAppVersion,
             localFallbackRoot: localBackupFallbackRoot);
         _persistBackupsToDisk = persistBackupsToDisk;
+        _startupHealthCheck = startupHealthCheck;
+        _archiveProfileAction = archiveProfileAction;
+        _profileDirectoryForRecovery = string.IsNullOrWhiteSpace(profileDirectoryForRecovery)
+            ? _onboardingCoordinator.ProfileRootDirectory
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectoryForRecovery));
 
         OnboardingStoryItems = GodhaOnboardingCoordinator.BuildStoryItems();
         CurrentWhatsNewRelease = _onboardingCoordinator.BuildCurrentWhatsNewRelease();
@@ -188,9 +219,15 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         _backupCustomPath = persistedState.BackupCustomPath;
         _selectedBackupCadence = persistedState.BackupCadence;
 
-        _startupRoute = _onboardingCoordinator.EvaluateStartupRoute(hasReleaseHighlights: true);
-        _isFirstRunOnboardingVisible = _startupRoute == InnvtStartupRouteDecision.FirstTimeOnboarding;
-        _isWhatsNewOverlayVisible = _startupRoute == InnvtStartupRouteDecision.WhatsNewUpdate;
+        var initialFailure = _startupHealthCheck?.Invoke();
+        if (initialFailure is not null)
+        {
+            ApplyStartupRecoveryFailure(initialFailure);
+        }
+        else
+        {
+            EvaluateAndSyncStartupStage();
+        }
 
         var issfPack = _packRegistry.GetIssf10mPack();
         _championshipEngine = GodhaSampleArenaData.CreateSampleLiveChampionshipEngine(issfPack);
@@ -229,13 +266,34 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         var resolvedStateDir = string.IsNullOrWhiteSpace(stateDirectory)
             ? GodhaOnboardingCoordinator.ResolveDefaultLiveStateDirectory()
             : Path.GetFullPath(stateDirectory);
-        var store = new InnvtOnboardingStateStore(resolvedStateDir);
-        return new GodhaShellViewModel(
-            onboardingStateStore: store,
-            backupLocationResolver: null,
-            currentAppVersion: currentAppVersion,
-            localBackupFallbackRoot: localBackupFallbackRoot,
-            persistBackupsToDisk: true);
+        var resolvedProfileRoot = string.IsNullOrWhiteSpace(localBackupFallbackRoot)
+            ? GodhaOnboardingCoordinator.ResolveDefaultLocalBackupRoot()
+            : Path.GetFullPath(localBackupFallbackRoot);
+
+        try
+        {
+            var store = new InnvtOnboardingStateStore(resolvedStateDir);
+            _ = store.Load();
+            return new GodhaShellViewModel(
+                onboardingStateStore: store,
+                backupLocationResolver: null,
+                currentAppVersion: currentAppVersion,
+                localBackupFallbackRoot: resolvedProfileRoot,
+                persistBackupsToDisk: true,
+                startupHealthCheck: () => GodhaOnboardingCoordinator.CheckStartupStorageHealth(resolvedStateDir, resolvedProfileRoot),
+                profileDirectoryForRecovery: resolvedProfileRoot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
+        {
+            return new GodhaShellViewModel(
+                onboardingStateStore: new DeferredLiveGodhaOnboardingStateStore(resolvedStateDir),
+                backupLocationResolver: null,
+                currentAppVersion: currentAppVersion,
+                localBackupFallbackRoot: resolvedProfileRoot,
+                persistBackupsToDisk: true,
+                startupHealthCheck: () => GodhaOnboardingCoordinator.CheckStartupStorageHealth(resolvedStateDir, resolvedProfileRoot),
+                profileDirectoryForRecovery: resolvedProfileRoot);
+        }
     }
 
     public bool IsCommandHomeVisible => ActiveNavId == "home";
@@ -253,8 +311,130 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
 
     partial void OnQuickSearchQueryChanged(string value) => FilterQuickSearch(value);
 
+    partial void OnActiveStartupStageChanged(InnvtStartupStage value)
+    {
+        OnPropertyChanged(nameof(IsStartupRecoveryVisible));
+        OnPropertyChanged(nameof(IsWorkspaceVisible));
+    }
+
     partial void OnIsFirstRunOnboardingVisibleChanged(bool value) =>
         OnPropertyChanged(nameof(IsWorkspaceVisible));
+
+    private void SyncStartupStage(InnvtStartupStage stage)
+    {
+        ActiveStartupStage = stage;
+        IsFirstRunOnboardingVisible = stage == InnvtStartupStage.FirstTimeOnboarding;
+        IsWhatsNewOverlayVisible = stage == InnvtStartupStage.WhatsNew;
+        OnPropertyChanged(nameof(IsStartupRecoveryVisible));
+        OnPropertyChanged(nameof(IsWorkspaceVisible));
+    }
+
+    private void EvaluateAndSyncStartupStage()
+    {
+        StartupRoute = _onboardingCoordinator.EvaluateStartupRoute(hasReleaseHighlights: true);
+        SyncStartupStage(StartupRoute switch
+        {
+            InnvtStartupRouteDecision.FirstTimeOnboarding => InnvtStartupStage.FirstTimeOnboarding,
+            InnvtStartupRouteDecision.WhatsNewUpdate => InnvtStartupStage.WhatsNew,
+            _ => InnvtStartupStage.Workspace,
+        });
+    }
+
+    private void ApplyStartupRecoveryFailure(GodhaStartupStorageFailure failure)
+    {
+        StartupRecoveryReason = failure.Reason;
+        StartupRecoveryTitle = null;
+        StartupRecoverySummary = null;
+        StartupRecoveryDiagnostics = failure.Diagnostics;
+        StartupRecoveryArchivePreview = string.IsNullOrWhiteSpace(failure.ArchivePreviewPath)
+            ? Path.Combine(_profileDirectoryForRecovery, ProfileArchiveCoordinator.DefaultArchiveFolderName)
+            : failure.ArchivePreviewPath;
+        CanRetryStartupRecovery = true;
+        CanArchiveAndStartFresh = true;
+        SyncStartupStage(InnvtStartupStage.StartupRecovery);
+    }
+
+    [RelayCommand]
+    private void RetryStartupRecovery()
+    {
+        if (IsStartupRecoveryBusy)
+            return;
+
+        IsStartupRecoveryBusy = true;
+        StartupRecoveryBusyMessage = "Checking your saved workspace…";
+        try
+        {
+            var failure = _startupHealthCheck?.Invoke();
+            if (failure is not null)
+            {
+                StartupRecoveryReason = failure.Reason;
+                StartupRecoveryDiagnostics = failure.Diagnostics;
+                StartupRecoveryStatusMessage =
+                    "We still couldn't open your saved workspace. Your files remain unchanged — try again, safely archive them to start fresh, or quit.";
+                SyncStartupStage(InnvtStartupStage.StartupRecovery);
+                return;
+            }
+
+            StartupRecoveryDiagnostics = null;
+            StartupRecoveryStatusMessage = null;
+            EvaluateAndSyncStartupStage();
+            RefreshOnboardingAndBackupSummaries();
+        }
+        finally
+        {
+            IsStartupRecoveryBusy = false;
+            StartupRecoveryBusyMessage = null;
+        }
+    }
+
+    [RelayCommand]
+    private void ArchiveAndStartFresh()
+    {
+        if (IsStartupRecoveryBusy)
+            return;
+
+        IsStartupRecoveryBusy = true;
+        StartupRecoveryBusyMessage = "Safely moving your existing files to a recovery archive…";
+        try
+        {
+            var outcome = _archiveProfileAction is not null
+                ? _archiveProfileAction(_profileDirectoryForRecovery)
+                : _onboardingCoordinator.ArchiveProfileAndResetOnboarding(_profileDirectoryForRecovery);
+
+            LastArchiveResetOutcome = outcome;
+            if (!outcome.Succeeded)
+            {
+                StartupRecoveryDiagnostics = outcome.ErrorDiagnostics ?? "Unable to move existing profile files.";
+                StartupRecoveryStatusMessage =
+                    "We couldn't archive your saved files right now. Nothing was deleted — try again or quit.";
+                SyncStartupStage(InnvtStartupStage.StartupRecovery);
+                return;
+            }
+
+            // Guarantee onboarding gate reset across both custom and default archive paths
+            _onboardingCoordinator.ResetForFreshStart();
+            SelectedBackupProvider = InnvtBackupProvider.LocalOnly;
+            BackupCustomPath = null;
+            SelectedBackupCadence = InnvtBackupCadence.Daily;
+            StartupRecoveryDiagnostics = null;
+            StartupRecoveryStatusMessage = null;
+
+            EvaluateAndSyncStartupStage();
+            RefreshOnboardingAndBackupSummaries();
+        }
+        finally
+        {
+            IsStartupRecoveryBusy = false;
+            StartupRecoveryBusyMessage = null;
+        }
+    }
+
+    [RelayCommand]
+    private void QuitFromStartupRecovery()
+    {
+        // Quit MUST remain non-blocking even while busy so users never have to Force Quit.
+        QuitRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     partial void OnSelectedQuickStartFocusChanged(string value)
     {
@@ -289,8 +469,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         SelectedBackupCadence = saved.BackupCadence;
 
         StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
-        IsFirstRunOnboardingVisible = false;
-        IsWhatsNewOverlayVisible = false;
+        SyncStartupStage(InnvtStartupStage.Workspace);
         RefreshOnboardingAndBackupSummaries();
 
         if (!string.IsNullOrWhiteSpace(SelectedQuickStartFocus) &&
@@ -312,7 +491,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         }
 
         StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
-        IsWhatsNewOverlayVisible = false;
+        SyncStartupStage(InnvtStartupStage.Workspace);
         RefreshOnboardingAndBackupSummaries();
     }
 
@@ -323,7 +502,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         IsTermsSettingsOverlayVisible = false;
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
-        IsWhatsNewOverlayVisible = true;
+        SyncStartupStage(InnvtStartupStage.WhatsNew);
     }
 
     [RelayCommand]

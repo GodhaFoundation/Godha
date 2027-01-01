@@ -24,6 +24,12 @@ public partial class MainWindow : Window
         DataContext = viewModel;
         viewModel.ShowSimulatedTrafficLights = false;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        viewModel.QuitRequested += OnViewModelQuitRequested;
+    }
+
+    private void OnViewModelQuitRequested(object? sender, EventArgs e)
+    {
+        Close();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
@@ -37,6 +43,7 @@ public partial class MainWindow : Window
         if (_viewModel is not null)
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.QuitRequested -= OnViewModelQuitRequested;
             _viewModel.Dispose();
             _viewModel = null;
         }

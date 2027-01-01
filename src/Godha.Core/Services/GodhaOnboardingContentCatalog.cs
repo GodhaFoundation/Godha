@@ -96,10 +96,15 @@ public sealed class GodhaOssOnboardingAdapter
     public static GodhaOssOnboardingAdapter CreateFileBacked(string stateDirectory) =>
         new(new FileInnvtContractOnboardingStore(stateDirectory));
 
+    public static bool RequiresInitialTermsAcceptance(string? acceptedTermsVersion) =>
+        InnvtContractOnboardingGate.RequiresInitialTermsAcceptance(acceptedTermsVersion);
+
     public InnvtContractStartupRoute EvaluateStartupRoute(
         string currentAppVersion = GodhaOnboardingContentCatalog.CurrentAppVersion,
         bool hasWhatsNewContent = true) =>
         _gate.EvaluateStartupRoute(currentAppVersion, hasWhatsNewContent);
+
+    public void ResetForFreshStart() => _gate.ResetForFreshStart();
 
     public InnvtContractOnboardingState CompleteOnboarding(
         InnvtContractBackupProvider provider,

@@ -379,4 +379,32 @@ public sealed class ArchitectureGuardTests
             Assert.DoesNotContain("SharedServices\\", content, StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    [Fact]
+    public void Wave34_Calm_Startup_Recovery_Overlay_Gate_And_ResetForFreshStart_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml"));
+        var mainShellCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml.cs"));
+        var coordinatorCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Services", "GodhaOnboardingCoordinator.cs"));
+        var catalogCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaOnboardingContentCatalog.cs"));
+        var shellVmCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "ViewModels", "GodhaShellViewModel.cs"));
+
+        // 1. Single full-viewport Wave 34 startup gate overlay + calm single-surface recovery host
+        Assert.Contains("<fwo:InnvtStartupGateOverlayHost", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtStartupRecoveryHost", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("DetailDiagnostics=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("ArchiveAndStartFreshCommand=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("QuitCommand=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("StartupRecoveryHost.LogoContent = new GodhaLogoSlot", mainShellCs, StringComparison.Ordinal);
+
+        // 2. ResetForFreshStart() & RequiresInitialTermsAcceptance wired in BOTH LocalSource and OpenSource adapters
+        Assert.Contains("ResetForFreshStart()", coordinatorCs, StringComparison.Ordinal);
+        Assert.Contains("RequiresInitialTermsAcceptance", coordinatorCs, StringComparison.Ordinal);
+        Assert.Contains("ProfileArchiveCoordinator.ArchiveProfile", coordinatorCs, StringComparison.Ordinal);
+        Assert.Contains("ResetForFreshStart()", catalogCs, StringComparison.Ordinal);
+        Assert.Contains("RequiresInitialTermsAcceptance", catalogCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtStartupStage.StartupRecovery", shellVmCs, StringComparison.Ordinal);
+        Assert.Contains("QuitRequested?.Invoke", shellVmCs, StringComparison.Ordinal);
+    }
 }

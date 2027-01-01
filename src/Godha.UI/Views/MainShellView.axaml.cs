@@ -15,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Godha.UI.Controls;
 using Godha.UI.ViewModels;
 
@@ -28,7 +29,7 @@ public partial class MainShellView : UserControl
     {
         InitializeComponent();
         AttachGodhaBrandMark();
-        ConfigureWave33OnboardingSurfaces();
+        ConfigureStartupGateSurfaces();
 
         var drawerAvaMark = InnvtBrandMarks.CreateAvaSereneHoverMonochromeMark(15d);
         drawerAvaMark.Name = "PART_AskAvaDrawerMark";
@@ -63,13 +64,24 @@ public partial class MainShellView : UserControl
         AddHandler(KeyDownEvent, OnShellKeyDown, RoutingStrategies.Tunnel);
     }
 
+    public InnvtStartupGateOverlayHost StartupGateHostControl => StartupGateHost;
+    public InnvtStartupRecoveryHost StartupRecoveryHostControl => StartupRecoveryHost;
     public InnvtSpatialShell Shell => SpatialShell;
     public InnvtOnboardingFlowHost OnboardingFlowHost => OnboardingHost;
     public InnvtWhatsNewDialog WhatsNewDialogOverlay => WhatsNewOverlay;
     public InnvtBackupPreferenceStep SettingsBackupStep => SettingsBackupPreferenceStep;
 
-    private void ConfigureWave33OnboardingSurfaces()
+    private void ConfigureStartupGateSurfaces()
     {
+        StartupRecoveryHost.LogoContent = new GodhaLogoSlot
+        {
+            Name = "PART_GodhaRecoveryLogo",
+            SlotSize = 28d,
+            ShowBadgeContainer = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
         OnboardingHost.LogoContent = new GodhaLogoSlot
         {
             Name = "PART_GodhaOnboardingLogo",
@@ -183,8 +195,8 @@ public partial class MainShellView : UserControl
         if (DataContext is not GodhaShellViewModel vm)
             return;
 
-        // First-Run Onboarding is persistent and NEVER dismissed or bypassed by workspace shortcuts
-        if (vm.IsFirstRunOnboardingVisible)
+        // Startup Recovery and First-Run Onboarding are persistent and NEVER dismissed or bypassed by workspace shortcuts
+        if (vm.IsStartupRecoveryVisible || vm.IsFirstRunOnboardingVisible)
             return;
 
         if (e.Key == Key.Escape)

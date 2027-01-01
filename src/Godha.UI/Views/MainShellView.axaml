@@ -3,6 +3,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:fw="using:Innvt.Framework.Avalonia.Controls"
+             xmlns:fwo="using:Innvt.Framework.Avalonia.Controls.Onboarding"
              xmlns:views="using:Godha.UI.Views"
              x:Name="ShellRoot"
              x:Class="Godha.UI.Views.MainShellView">
@@ -12,10 +13,13 @@
     <Border Background="{DynamicResource GodhaOrbSlate}" IsHitTestVisible="False" />
     <Border Background="{DynamicResource GodhaOrbCrimson}" IsHitTestVisible="False" />
 
-    <!-- Canonical InnvtSpatialShell — ZERO local shell forks; hidden during First-Run Onboarding for Zero-Flash startup -->
-    <fw:InnvtSpatialShell x:Name="SpatialShell"
-                          IsVisible="{Binding IsWorkspaceVisible}"
-                          Margin="10"
+    <!-- Wave 34 Single Full-Viewport Startup Gate Overlay Host (StartupRecovery -> FirstTimeOnboarding -> WhatsNew -> Workspace) -->
+    <fwo:InnvtStartupGateOverlayHost x:Name="StartupGateHost"
+                                     ActiveStage="{Binding ActiveStartupStage}">
+      <fwo:InnvtStartupGateOverlayHost.WorkspaceContent>
+        <!-- Canonical InnvtSpatialShell — ZERO local shell forks -->
+        <fw:InnvtSpatialShell x:Name="SpatialShell"
+                              Margin="10"
                           AppName="Godha"
                           AppIconId="focus"
                           ActiveSectionTitle="{Binding ActiveSectionTitle}"
@@ -159,35 +163,60 @@
           </Border>
         </Grid>
       </fw:InnvtSpatialShell.MainContent>
-    </fw:InnvtSpatialShell>
+        </fw:InnvtSpatialShell>
+      </fwo:InnvtStartupGateOverlayHost.WorkspaceContent>
 
-    <!-- Wave 33 Shared Visual-First Championship Onboarding & WhatsApp-Style Backup Choice Host -->
-    <fw:InnvtOnboardingFlowHost x:Name="OnboardingHost"
-                                IsVisible="{Binding IsFirstRunOnboardingVisible}"
+      <!-- Wave 34 Calm Single-Surface Startup Recovery Host (Collapsed Technical Details, Plain-English Copy, Non-Blocking Quit) -->
+      <fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>
+        <fw:InnvtStartupRecoveryHost x:Name="StartupRecoveryHost"
+                                     AppDisplayName="Godha"
+                                     Reason="{Binding StartupRecoveryReason}"
+                                     ErrorTitle="{Binding StartupRecoveryTitle}"
+                                     ErrorSummary="{Binding StartupRecoverySummary}"
+                                     DetailDiagnostics="{Binding StartupRecoveryDiagnostics}"
+                                     ArchiveDestinationPreview="{Binding StartupRecoveryArchivePreview}"
+                                     CanRetry="{Binding CanRetryStartupRecovery}"
+                                     CanMigrateLegacyKey="False"
+                                     CanArchiveAndStartFresh="{Binding CanArchiveAndStartFresh}"
+                                     IsSolid="{Binding IsSolidGlass}"
+                                     IsBusy="{Binding IsStartupRecoveryBusy}"
+                                     BusyMessage="{Binding StartupRecoveryBusyMessage}"
+                                     StatusMessage="{Binding StartupRecoveryStatusMessage}"
+                                     RetryCommand="{Binding RetryStartupRecoveryCommand}"
+                                     ArchiveAndStartFreshCommand="{Binding ArchiveAndStartFreshCommand}"
+                                     QuitCommand="{Binding QuitFromStartupRecoveryCommand}" />
+      </fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>
+
+      <!-- Wave 33 Shared Visual-First Championship Onboarding & WhatsApp-Style Backup Choice Host -->
+      <fwo:InnvtStartupGateOverlayHost.OnboardingContent>
+        <fw:InnvtOnboardingFlowHost x:Name="OnboardingHost"
+                                    AppDisplayName="Godha"
+                                    Headline="{Binding OnboardingHeadline}"
+                                    Subtitle="{Binding OnboardingSubtitle}"
+                                    StoryItems="{Binding OnboardingStoryItems}"
+                                    TermsSummary="{Binding OnboardingTermsSummary}"
+                                    FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                    DetectedLocations="{Binding DetectedBackupLocations}"
+                                    SelectedBackupProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
+                                    BackupCustomPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                    SelectedBackupCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
+                                    QuickStartTitle="Choose Your Starting Arena"
+                                    QuickStartSubtitle="Jump right in — switch disciplines or backup settings anytime."
+                                    FinishButtonText="Enter Godha Arena"
+                                    IsSolid="{Binding IsSolidGlass}"
+                                    CompleteCommand="{Binding CompleteOnboardingCommand}"
+                                    BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}" />
+      </fwo:InnvtStartupGateOverlayHost.OnboardingContent>
+
+      <!-- Wave 33 Version-Gated "What's New" Overlay (Once per version bump, or re-opened from Settings) -->
+      <fwo:InnvtStartupGateOverlayHost.WhatsNewContent>
+        <fw:InnvtWhatsNewDialog x:Name="WhatsNewOverlay"
                                 AppDisplayName="Godha"
-                                Headline="{Binding OnboardingHeadline}"
-                                Subtitle="{Binding OnboardingSubtitle}"
-                                StoryItems="{Binding OnboardingStoryItems}"
-                                TermsSummary="{Binding OnboardingTermsSummary}"
-                                FullAgreementText="{Binding OnboardingFullAgreementText}"
-                                DetectedLocations="{Binding DetectedBackupLocations}"
-                                SelectedBackupProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
-                                BackupCustomPath="{Binding BackupCustomPath, Mode=TwoWay}"
-                                SelectedBackupCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
-                                QuickStartTitle="Choose Your Starting Arena"
-                                QuickStartSubtitle="Jump right in — switch disciplines or backup settings anytime."
-                                FinishButtonText="Enter Godha Arena"
+                                Release="{Binding CurrentWhatsNewRelease}"
                                 IsSolid="{Binding IsSolidGlass}"
-                                CompleteCommand="{Binding CompleteOnboardingCommand}"
-                                BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}" />
-
-    <!-- Wave 33 Version-Gated "What's New" Overlay (Once per version bump, or re-opened from Settings) -->
-    <fw:InnvtWhatsNewDialog x:Name="WhatsNewOverlay"
-                            IsVisible="{Binding IsWhatsNewOverlayVisible}"
-                            AppDisplayName="Godha"
-                            Release="{Binding CurrentWhatsNewRelease}"
-                            IsSolid="{Binding IsSolidGlass}"
-                            ContinueCommand="{Binding DismissWhatsNewCommand}" />
+                                ContinueCommand="{Binding DismissWhatsNewCommand}" />
+      </fwo:InnvtStartupGateOverlayHost.WhatsNewContent>
+    </fwo:InnvtStartupGateOverlayHost>
 
     <!-- Settings Re-Entry Overlay: Change Backup Destination & Run CNSA 2.0 Backup Anytime -->
     <Border x:Name="BackupSettingsOverlay"
