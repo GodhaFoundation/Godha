@@ -684,4 +684,196 @@ public sealed class GodhaSpatialShellTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void Wave35_RestoreFromBackup_CalmerHierarchy_DowngradeProtection_And_DesktopSecureStorage_Pass_And_Render_2x()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave35-ui-{Guid.NewGuid():N}");
+        var profileDir = Path.Combine(tempRoot, "profile");
+        var snapDir = Path.Combine(profileDir, InnvtDatabaseMigrationSnapshotGuard.DefaultSnapshotFolderName);
+        var stateDir = Path.Combine(profileDir, "Onboarding");
+        var backupRoot = Path.Combine(tempRoot, "backups");
+        var secDir = Path.Combine(tempRoot, "security");
+        Directory.CreateDirectory(snapDir);
+        Directory.CreateDirectory(stateDir);
+        Directory.CreateDirectory(backupRoot);
+        Directory.CreateDirectory(secDir);
+
+        try
+        {
+            // 1. Desktop InnvtSecureStorage.Create initializes cleanly (no legacy Keychain prompt)
+            var secureStorage = GodhaDesktopApp.CreateSecureStorage(secDir);
+            Assert.NotNull(secureStorage);
+
+            // 2. Seed a verified pre-migration SHA-384 safety snapshot so Restore from Backup auto-discovers it
+            var dbPath = Path.Combine(profileDir, "godha-arena.db");
+            var goodBytes = System.Text.Encoding.UTF8.GetBytes("verified-pre-upgrade-godha-arena-db-bytes");
+            var goodSha384 = Convert.ToHexStringLower(System.Security.Cryptography.SHA384.HashData(goodBytes));
+            const string snapFileName = "godha-arena.db.pre-v2.20270101-133000000Z.bak";
+            File.WriteAllBytes(Path.Combine(snapDir, snapFileName), goodBytes);
+            File.WriteAllText(
+                Path.Combine(snapDir, "godha-arena.db.pre-v2.20270101-133000000Z.sha384.json"),
+                $$"""{"schemaVersion":1,"applicationId":"com.godha.app","appVersion":"0.1.0","targetSchemaVersion":2,"plaintextSha384":"{{goodSha384}}","snapshotFileName":"{{snapFileName}}","encrypted":false,"createdUtc":"2027-01-01T13:30:00Z"}""");
+            File.WriteAllText(dbPath, "corrupted-bytes");
+
+            var completedStore = new InnvtOnboardingStateStore(stateDir);
+            completedStore.Save(new InnvtOnboardingState
+            {
+                SchemaVersion = InnvtOnboardingState.CurrentSchemaVersion,
+                OnboardingCompleted = true,
+                TermsAcceptedVersion = GodhaOnboardingContentCatalog.CurrentTermsVersion,
+                TermsAcceptedUtc = new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero),
+                LastSeenAppVersion = "0.1.0",
+                BackupProvider = InnvtBackupProvider.LocalOnly,
+                BackupCadence = InnvtBackupCadence.Daily,
+            });
+
+            HeadlessAvaloniaHarness.RunOnUiThread(() =>
+            {
+                var outDir = ResolveArtifactsParityDir();
+                var dbHealthy = false;
+                GodhaStartupStorageFailure? CheckStorage() => dbHealthy
+                    ? null
+                    : new GodhaStartupStorageFailure(
+                        Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                        Diagnostics: "Storage check failed: simulated corrupt database file",
+                        ProfileDirectory: profileDir);
+
+                using var vm = new GodhaShellViewModel(
+                    onboardingStateStore: completedStore,
+                    backupLocationResolver: null,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: backupRoot,
+                    persistBackupsToDisk: false,
+                    startupHealthCheck: CheckStorage,
+                    profileDirectoryForRecovery: profileDir);
+
+                // Auto-discovered verified snapshot enables Restore from Backup with calmer hierarchy
+                Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+                Assert.True(vm.CanRestoreFromBackup);
+                Assert.NotNull(vm.BackupSummaryPreview);
+                Assert.True(vm.CanArchiveAndStartFresh);
+
+                var view = new MainShellView { DataContext = vm };
+
+                using (var darkBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "15-desktop-wave35-restore-backup-dark-2x.png")))
+                {
+                    Assert.Equal(2560, darkBmp.Width);
+                    AssertNonBlankVisual(darkBmp, "Wave 35 Desktop Dark Restore from Backup");
+                }
+
+                var recoveryHost = view.StartupRecoveryHostControl;
+                var restoreBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_RestoreBackupButton");
+                var retryBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_RetryButton");
+                var archiveBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ArchiveButton");
+                var backupBanner = recoveryHost.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_BackupSummaryBanner");
+                var errorTitle = recoveryHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
+                var errorSummary = recoveryHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorSummary");
+
+                // Calmer hierarchy: Restore from Backup is .primary; Archive & Start Fresh is strictly calm .secondary at rest
+                Assert.True(backupBanner.IsVisible);
+                Assert.True(restoreBtn.IsVisible);
+                Assert.Contains("primary", restoreBtn.Classes);
+                Assert.Contains("secondary", retryBtn.Classes);
+                Assert.Contains("secondary", archiveBtn.Classes);
+                Assert.DoesNotContain("destructive", archiveBtn.Classes);
+                Assert.DoesNotContain("primary", archiveBtn.Classes);
+
+                foreach (var jargon in new[] { "keychain", "sqlcipher", "vault" })
+                {
+                    Assert.DoesNotContain(jargon, errorTitle.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(jargon, errorSummary.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(jargon, vm.BackupSummaryPreview ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                }
+
+                using (var lightBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view, 1280, 800, ThemeVariant.Light, Path.Combine(outDir, "16-desktop-wave35-restore-backup-light-2x.png")))
+                {
+                    Assert.Equal(2560, lightBmp.Width);
+                    AssertNonBlankVisual(lightBmp, "Wave 35 Desktop Light Restore from Backup");
+                }
+
+                using (var mobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    view, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "17-mobile-wave35-restore-backup-dark-2x.png")))
+                {
+                    Assert.Equal(786, mobileBmp.Width);
+                    AssertNonBlankVisual(mobileBmp, "Wave 35 Mobile Dark Restore from Backup");
+                }
+
+                // Executing RestoreFromBackup verifies SHA-384, restores exact bytes, and transitions cleanly to Workspace
+                dbHealthy = true;
+                vm.RestoreFromBackupCommand.Execute(null);
+                Assert.NotNull(vm.LastRestoreOutcome);
+                Assert.True(vm.LastRestoreOutcome!.Succeeded);
+                Assert.Equal(goodBytes, File.ReadAllBytes(dbPath));
+                Assert.Equal(InnvtStartupStage.Workspace, vm.ActiveStartupStage);
+                Assert.True(vm.IsWorkspaceVisible);
+
+                // 3. DowngradeRequired hides/defers Archive & Start Fresh and shows calm update guidance
+                using var vmDowngrade = new GodhaShellViewModel(
+                    onboardingStateStore: completedStore,
+                    backupLocationResolver: null,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: backupRoot,
+                    persistBackupsToDisk: false,
+                    startupHealthCheck: () => new GodhaStartupStorageFailure(
+                        Reason: InnvtStartupRecoveryReason.DowngradeRequired,
+                        Diagnostics: "Database schema v99 is newer than max supported v2 in com.godha.app.",
+                        ProfileDirectory: profileDir),
+                    profileDirectoryForRecovery: profileDir);
+
+                Assert.Equal(InnvtStartupStage.StartupRecovery, vmDowngrade.ActiveStartupStage);
+                Assert.False(vmDowngrade.CanArchiveAndStartFresh);
+                Assert.False(vmDowngrade.CanRestoreFromBackup);
+                Assert.True(vmDowngrade.CanRetryStartupRecovery);
+
+                var downgradeView = new MainShellView { DataContext = vmDowngrade };
+                using (var dgBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    downgradeView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "18-desktop-wave35-downgrade-protection-dark-2x.png")))
+                {
+                    Assert.Equal(2560, dgBmp.Width);
+                    AssertNonBlankVisual(dgBmp, "Wave 35 Desktop Dark Downgrade Protection");
+                }
+
+                var dgHost = downgradeView.StartupRecoveryHostControl;
+                var dgArchiveBtn = dgHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ArchiveButton");
+                var dgTitle = dgHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
+                Assert.False(dgArchiveBtn.IsVisible);
+                Assert.Contains("Update Godha", dgTitle.Text ?? string.Empty, StringComparison.Ordinal);
+
+                // 4. MigrationFailedRestored displays calm zero-data-loss copy with Archive strictly secondary
+                using var vmFailedRestored = new GodhaShellViewModel(
+                    onboardingStateStore: completedStore,
+                    backupLocationResolver: null,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: backupRoot,
+                    persistBackupsToDisk: false,
+                    startupHealthCheck: () => new GodhaStartupStorageFailure(
+                        Reason: InnvtStartupRecoveryReason.MigrationFailedRestored,
+                        Diagnostics: "Database update failed; automatically restored pre-update snapshot.",
+                        ProfileDirectory: profileDir),
+                    profileDirectoryForRecovery: profileDir);
+
+                var frView = new MainShellView { DataContext = vmFailedRestored };
+                using (var frBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    frView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "19-desktop-wave35-migration-failed-restored-dark-2x.png")))
+                {
+                    Assert.Equal(2560, frBmp.Width);
+                    AssertNonBlankVisual(frBmp, "Wave 35 Desktop Dark Migration Failed Restored");
+                }
+                var frHost = frView.StartupRecoveryHostControl;
+                var frTitle = frHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
+                var frArchive = frHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ArchiveButton");
+                Assert.Contains("data is safe", frTitle.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("secondary", frArchive.Classes);
+                Assert.DoesNotContain("destructive", frArchive.Classes);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

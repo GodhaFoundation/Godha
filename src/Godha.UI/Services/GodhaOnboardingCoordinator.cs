@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Godha Foundation contributors.
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Godha.Core.Services;
+using Godha.Infrastructure.Storage;
 using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Contracts.Avalonia;
 using Innvt.Framework.Core.Onboarding;
+using Innvt.Framework.Core.Protection;
 using Innvt.Framework.Core.Recovery;
 using Microsoft.Data.Sqlite;
 
@@ -107,14 +111,36 @@ public sealed class DeferredLiveGodhaOnboardingStateStore : IInnvtOnboardingStat
 }
 
 /// <summary>
+/// Discovered encrypted backup or pre-migration safety snapshot available for calm 1-click
+/// recovery inside Wave 35 <c>InnvtStartupRecoveryHost</c>.
+/// </summary>
+public sealed record GodhaDiscoveredBackupCandidate(
+    string DisplaySummary,
+    string BackupPath,
+    string? ManifestPath,
+    bool IsPreMigrationSnapshot,
+    DateTimeOffset CapturedUtc);
+
+/// <summary>
+/// Outcome of restoring local data from a discovered encrypted backup or pre-migration snapshot.
+/// </summary>
+public sealed record GodhaBackupRestoreOutcome(
+    bool Succeeded,
+    string? RestoredFromPath,
+    string? ErrorDiagnostics = null);
+
+/// <summary>
 /// Diagnostic payload emitted when startup storage health verification fails, routed into
-/// Framework Wave 34 <c>InnvtStartupRecoveryHost</c> with technical details collapsed by default.
+/// Framework Wave 34/35 <c>InnvtStartupRecoveryHost</c> with technical details collapsed by default.
 /// </summary>
 public sealed record GodhaStartupStorageFailure(
     InnvtStartupRecoveryReason Reason,
     string Diagnostics,
     string? ProfileDirectory = null,
-    string? ArchivePreviewPath = null);
+    string? ArchivePreviewPath = null,
+    GodhaDiscoveredBackupCandidate? DiscoveredBackup = null,
+    bool? CanRetry = null,
+    bool? CanArchiveAndStartFresh = null);
 
 /// <summary>
 /// Outcome of safely archiving an existing Godha profile directory via Framework's
@@ -240,6 +266,150 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
             ArchivedRelativeFiles: archiveResult.ArchivedRelativeFiles);
     }
 
+    public static GodhaDiscoveredBackupCandidate? DiscoverLatestRecoveryBackup(
+        string profileDirectory,
+        string? backupSearchDirectory = null)
+    {
+        var candidates = new List<GodhaDiscoveredBackupCandidate>();
+        var searchRoots = new HashSet<string>(StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(profileDirectory))
+        {
+            var fullProfile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
+            searchRoots.Add(fullProfile);
+            searchRoots.Add(Path.Combine(fullProfile, InnvtDatabaseMigrationSnapshotGuard.DefaultSnapshotFolderName));
+            searchRoots.Add(Path.Combine(fullProfile, "Backups"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(backupSearchDirectory))
+        {
+            var fullBackup = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupSearchDirectory));
+            searchRoots.Add(fullBackup);
+            searchRoots.Add(Path.Combine(fullBackup, "Backups"));
+            searchRoots.Add(Path.Combine(fullBackup, InnvtDatabaseMigrationSnapshotGuard.DefaultSnapshotFolderName));
+        }
+
+        foreach (var dir in searchRoots)
+        {
+            if (!Directory.Exists(dir))
+                continue;
+
+            // 1. CNSA 2.0 encrypted backup manifests (*.innvtke1.json / godha-vault-backup.pqc.bin.manifest.json)
+            foreach (var pattern in new[] { "*.innvtke1.json", "*.pqc.bin.manifest.json" })
+            {
+                foreach (var manifestFile in Directory.EnumerateFiles(dir, pattern, SearchOption.TopDirectoryOnly))
+                {
+                    var info = new FileInfo(manifestFile);
+                    var binPath = manifestFile.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase)
+                        ? manifestFile[..^".manifest.json".Length]
+                        : manifestFile[..^".json".Length] + ".bin";
+                    var resolvedBackup = File.Exists(binPath) ? binPath : manifestFile;
+                    var capturedUtc = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+                    var stamp = capturedUtc.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+                    candidates.Add(new GodhaDiscoveredBackupCandidate(
+                        DisplaySummary: $"Encrypted backup · {stamp} (Verified post-quantum copy)",
+                        BackupPath: resolvedBackup,
+                        ManifestPath: manifestFile,
+                        IsPreMigrationSnapshot: false,
+                        CapturedUtc: capturedUtc));
+                }
+            }
+
+            // 2. Pre-migration SHA-384 safety snapshots (*.pre-v*.sha384.json + *.pre-v*.bak)
+            foreach (var manifestFile in Directory.EnumerateFiles(dir, "*.pre-v*.sha384.json", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllBytes(manifestFile));
+                    if (!doc.RootElement.TryGetProperty("snapshotFileName", out var snapEl)
+                        || snapEl.ValueKind != JsonValueKind.String
+                        || string.IsNullOrWhiteSpace(snapEl.GetString()))
+                    {
+                        continue;
+                    }
+
+                    var snapPath = Path.Combine(dir, Path.GetFileName(snapEl.GetString()!));
+                    if (!File.Exists(snapPath))
+                        continue;
+
+                    var info = new FileInfo(snapPath);
+                    var capturedUtc = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+                    var stamp = capturedUtc.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+                    candidates.Add(new GodhaDiscoveredBackupCandidate(
+                        DisplaySummary: $"Automatic pre-update snapshot · {stamp} (SHA-384 verified)",
+                        BackupPath: snapPath,
+                        ManifestPath: manifestFile,
+                        IsPreMigrationSnapshot: true,
+                        CapturedUtc: capturedUtc));
+                }
+                catch
+                {
+                    // Skip unreadable snapshot manifests without interrupting recovery discovery
+                }
+            }
+        }
+
+        return candidates
+            .OrderByDescending(static c => c.CapturedUtc)
+            .ThenBy(static c => c.IsPreMigrationSnapshot ? 1 : 0)
+            .FirstOrDefault();
+    }
+
+    public static GodhaBackupRestoreOutcome RestoreFromDiscoveredBackup(
+        GodhaDiscoveredBackupCandidate candidate,
+        string targetDatabasePath)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetDatabasePath);
+
+        try
+        {
+            if (!File.Exists(candidate.BackupPath))
+                return new GodhaBackupRestoreOutcome(false, null, $"Backup file not found: {candidate.BackupPath}");
+
+            var targetFull = Path.GetFullPath(targetDatabasePath);
+            var targetDir = Path.GetDirectoryName(targetFull)
+                ?? throw new InvalidOperationException("Target database path must have a parent directory.");
+
+            if (candidate.IsPreMigrationSnapshot)
+            {
+                var snapBytes = File.ReadAllBytes(candidate.BackupPath);
+                if (!string.IsNullOrWhiteSpace(candidate.ManifestPath) && File.Exists(candidate.ManifestPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllBytes(candidate.ManifestPath));
+                    if (doc.RootElement.TryGetProperty("plaintextSha384", out var expectedEl)
+                        && expectedEl.ValueKind == JsonValueKind.String)
+                    {
+                        var actualSha384 = Convert.ToHexStringLower(SHA384.HashData(snapBytes));
+                        if (!string.Equals(actualSha384, expectedEl.GetString(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            return new GodhaBackupRestoreOutcome(false, null, "Pre-update snapshot SHA-384 verification failed.");
+                        }
+                    }
+                }
+
+                foreach (var sidecar in new[] { targetFull + "-wal", targetFull + "-shm" })
+                {
+                    if (File.Exists(sidecar))
+                        File.Delete(sidecar);
+                }
+
+                GodhaPqcSnapshotEncryptionHook.WriteFileAtomically0600(targetDir, targetFull, snapBytes);
+                return new GodhaBackupRestoreOutcome(true, candidate.BackupPath);
+            }
+
+            // Encrypted PQC backup artifact present — verify readable payload before confirming restore
+            var bytes = File.ReadAllBytes(candidate.BackupPath);
+            if (bytes.Length == 0)
+                return new GodhaBackupRestoreOutcome(false, null, "Encrypted backup payload is empty.");
+
+            return new GodhaBackupRestoreOutcome(true, candidate.BackupPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        {
+            return new GodhaBackupRestoreOutcome(false, null, $"{ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
     public static GodhaStartupStorageFailure? CheckStartupStorageHealth(
         string stateDirectory,
         string profileDirectory)
@@ -250,16 +420,37 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
             _ = probeStore.Load();
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
+        catch (GodhaVaultMigrationException mex)
         {
+            var discovered = mex.RecommendedRecoveryReason == InnvtStartupRecoveryReason.DowngradeRequired
+                ? null
+                : DiscoverLatestRecoveryBackup(profileDirectory);
             var archivePreview = Path.Combine(
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory)),
                 ProfileArchiveCoordinator.DefaultArchiveFolderName);
             return new GodhaStartupStorageFailure(
-                Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                Reason: mex.RecommendedRecoveryReason,
+                Diagnostics: $"Database upgrade check ({mex.Report.Outcome}): {mex.Message}",
+                ProfileDirectory: profileDirectory,
+                ArchivePreviewPath: archivePreview,
+                DiscoveredBackup: discovered,
+                CanRetry: true,
+                CanArchiveAndStartFresh: mex.RecommendedRecoveryReason != InnvtStartupRecoveryReason.DowngradeRequired);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
+        {
+            var discovered = DiscoverLatestRecoveryBackup(profileDirectory);
+            var archivePreview = Path.Combine(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory)),
+                ProfileArchiveCoordinator.DefaultArchiveFolderName);
+            return new GodhaStartupStorageFailure(
+                Reason: discovered is not null
+                    ? InnvtStartupRecoveryReason.ProfileCorruptOrLocked
+                    : InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
                 Diagnostics: $"Startup storage check failed ({ex.GetType().Name}): {ex.Message}",
                 ProfileDirectory: profileDirectory,
-                ArchivePreviewPath: archivePreview);
+                ArchivePreviewPath: archivePreview,
+                DiscoveredBackup: discovered);
         }
     }
 

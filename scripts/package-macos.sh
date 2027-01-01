@@ -31,7 +31,16 @@ APP_VERSION="0.1.0"
 EXPECTED_AVA_LC_UUID="A7E17894-3253-318C-8105-111B907C3EA3"
 EXPECTED_AVA_SHA256="007891771774a8afee3128181b3e44d0f31ad2960939b5541913065b6bc1f6ac"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
-DOTNET_BIN="${DOTNET_BIN:-$(command -v dotnet || echo /opt/homebrew/bin/dotnet)}"
+STAGED_SDKROOT="${FRAMEWORK_ROOT}/.artifacts/sdk-c1448-common-10.0.405-osx-arm64-20270101-r1/sdkroot"
+if [[ -z "${DOTNET_BIN:-}" ]]; then
+  if [[ -x "${STAGED_SDKROOT}/dotnet" ]]; then
+    export DOTNET_ROOT="${STAGED_SDKROOT}"
+    export PATH="${STAGED_SDKROOT}:${PATH}"
+    DOTNET_BIN="${STAGED_SDKROOT}/dotnet"
+  else
+    DOTNET_BIN="$(command -v dotnet || echo /opt/homebrew/bin/dotnet)"
+  fi
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -88,7 +97,7 @@ echo "[1/6] Publishing Godha.Desktop (Release, osx-arm64, self-contained, single
     -p:RestoreSources="${NUGET_CACHE}" \
     -p:NuGetAudit=false \
     -p:UsedAvaloniaProducts= \
-    -p:GodhaOfflineRuntimePackVersion=10.0.12 \
+    -p:GodhaOfflineRuntimePackVersion=10.0.16 \
     -p:CustomAfterMicrosoftCommonTargets="${APP_ROOT}/eng/OfflineRuntimePack.targets" \
     -p:InnvtBuildArtifactsBase="${ARTIFACTS_BASE}" \
     -p:InnvtBuildScope=godha \

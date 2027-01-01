@@ -166,7 +166,7 @@
         </fw:InnvtSpatialShell>
       </fwo:InnvtStartupGateOverlayHost.WorkspaceContent>
 
-      <!-- Wave 34 Calm Single-Surface Startup Recovery Host (Collapsed Technical Details, Plain-English Copy, Non-Blocking Quit) -->
+      <!-- Wave 34/35 Calm Single-Surface Startup Recovery Host (Restore from Backup, Downgrade Protection, Collapsed Technical Details, Non-Blocking Quit) -->
       <fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>
         <fw:InnvtStartupRecoveryHost x:Name="StartupRecoveryHost"
                                      AppDisplayName="Godha"
@@ -176,6 +176,8 @@
                                      DetailDiagnostics="{Binding StartupRecoveryDiagnostics}"
                                      ArchiveDestinationPreview="{Binding StartupRecoveryArchivePreview}"
                                      CanRetry="{Binding CanRetryStartupRecovery}"
+                                     CanRestoreFromBackup="{Binding CanRestoreFromBackup}"
+                                     BackupSummaryPreview="{Binding BackupSummaryPreview}"
                                      CanMigrateLegacyKey="False"
                                      CanArchiveAndStartFresh="{Binding CanArchiveAndStartFresh}"
                                      IsSolid="{Binding IsSolidGlass}"
@@ -183,6 +185,7 @@
                                      BusyMessage="{Binding StartupRecoveryBusyMessage}"
                                      StatusMessage="{Binding StartupRecoveryStatusMessage}"
                                      RetryCommand="{Binding RetryStartupRecoveryCommand}"
+                                     RestoreFromBackupCommand="{Binding RestoreFromBackupCommand}"
                                      ArchiveAndStartFreshCommand="{Binding ArchiveAndStartFreshCommand}"
                                      QuitCommand="{Binding QuitFromStartupRecoveryCommand}" />
       </fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>

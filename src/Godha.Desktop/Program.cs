@@ -12,8 +12,10 @@ using Godha.Infrastructure.Storage;
 using Godha.UI;
 using Godha.UI.ViewModels;
 using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.Abstractions.Security;
 using Innvt.Framework.Avalonia.Desktop;
 using Innvt.Framework.Core.Lifecycle;
+using Innvt.Framework.Profile.Desktop.Security;
 using Microsoft.Data.Sqlite;
 
 namespace Godha.Desktop;
@@ -70,6 +72,12 @@ internal static class Program
 
             using (var vault = GodhaVaultStore.OpenEncrypted(dbPath, "godha-smoke-passphrase-2026!"))
             {
+                if (vault.SchemaVersion != GodhaDatabaseSchemaCatalog.CurrentSchemaVersion ||
+                    !vault.LastMigrationReport.IntegrityCheckPassed)
+                {
+                    Console.Error.WriteLine($"COLD_LAUNCH_SMOKE_FAILED: schemaVersion={vault.SchemaVersion} integrity={vault.LastMigrationReport.IntegrityCheckPassed}");
+                    return 1;
+                }
                 vault.AppendScoreEvent(engine.Events[0]);
                 vault.AppendScoreEvent(engine.Events[1]);
                 if (!vault.VerifyPersistedMatchLedger(GodhaSampleArenaData.SampleMatchId).IsIntact)
@@ -204,6 +212,33 @@ public sealed class GodhaDesktopApp : Application
     public GodhaDesktopApp()
     {
         Name = "Godha";
+    }
+
+    /// <summary>
+    /// Creates Godha's shared Wave 35 desktop <see cref="IInnvtSecureStorageController"/> backed by
+    /// <see cref="InnvtSecureStorage.Create"/> (which automatically wraps OS key custody with
+    /// <c>CustodyUpgradeMasterKeyProvider</c> for seamless <c>ad-hoc -> Team-ID signed</c> upgrades).
+    /// </summary>
+    public static IInnvtSecureStorageController CreateSecureStorage(
+        string? vaultDirectory = null,
+        IMasterKeyProvider? overrideMasterKeyProvider = null)
+    {
+        var resolvedDir = string.IsNullOrWhiteSpace(vaultDirectory)
+            ? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is { Length: > 0 } localApp
+                    ? localApp
+                    : Path.GetTempPath(),
+                "Godha",
+                "Security")
+            : Path.GetFullPath(vaultDirectory);
+
+        return InnvtSecureStorage.Create(
+            new InnvtSecureStorageOptions(
+                AppIdentity: AppIdentity,
+                VaultDirectory: resolvedDir,
+                MasterKeyAccount: GodhaKeyCustodyCoordinator.DefaultMasterKeyAccountName,
+                AllowPosixFallbackWhenDesktopKeyringUnavailable: true),
+            overrideMasterKeyProvider: overrideMasterKeyProvider);
     }
 
     internal static void AttachLifecycleCoordinator(InnvtDesktopLifecycleCoordinator coordinator) =>

@@ -2,37 +2,121 @@
 // Copyright 2026 Godha / Innvt contributors.
 
 using System.Collections.Immutable;
+using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Godha.Core.Domain;
 using Godha.Core.Services;
+using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.Core.Recovery;
 using Microsoft.Data.Sqlite;
 
 namespace Godha.Infrastructure.Storage;
 
 /// <summary>
+/// Exception raised when Framework Wave 35's zero-loss migration runner refuses an unsafe database
+/// transition (such as a newer-version downgrade or failed migration automatically rolled back).
+/// Maps deterministically to <see cref="InnvtStartupRecoveryReason"/> for calm single-surface recovery.
+/// </summary>
+public sealed class GodhaVaultMigrationException : InvalidOperationException
+{
+    public GodhaVaultMigrationException(InnvtDatabaseMigrationReport report)
+        : base(report.DiagnosticMessage ?? $"Database migration outcome: {report.Outcome}")
+    {
+        Report = report;
+        RecommendedRecoveryReason = MapRecoveryReason(report.Outcome);
+    }
+
+    public InnvtDatabaseMigrationReport Report { get; }
+    public InnvtStartupRecoveryReason RecommendedRecoveryReason { get; }
+
+    public static InnvtStartupRecoveryReason MapRecoveryReason(InnvtMigrationOutcome outcome) => outcome switch
+    {
+        InnvtMigrationOutcome.DowngradeDetected => InnvtStartupRecoveryReason.DowngradeRequired,
+        InnvtMigrationOutcome.RestoredPreMigrationSnapshotAfterFailure => InnvtStartupRecoveryReason.MigrationFailedRestored,
+        _ => InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+    };
+}
+
+/// <summary>
 /// AES-256 SQLCipher encrypted local championship &amp; training-centre vault.
-/// Enforces database-level append-only immutability triggers on <c>score_events_ledger</c>
-/// so official shots can never be silently updated or deleted.
+/// Uses Framework Wave 35 <see cref="InnvtDatabaseMigrationRunner"/>,
+/// <see cref="InnvtDatabaseMigrationSnapshotGuard"/>, and <see cref="InnvtDatabaseRekeyCoordinator"/>
+/// for automatic zero-loss schema upgrades with WAL checkpointing, pre/post integrity checks,
+/// SHA-384 safety snapshots, and automatic rollback-and-restore on failure.
 /// </summary>
 public sealed class GodhaVaultStore : IDisposable
 {
     private readonly SqliteConnection _connection;
+    private readonly StateChangeEventHandler _keyStateChangeHandler;
+    private string _activeKeyPragmaSql;
     private bool _disposed;
 
-    private GodhaVaultStore(SqliteConnection connection, string databasePath)
+    private GodhaVaultStore(
+        SqliteConnection connection,
+        string databasePath,
+        string activeKeyPragmaSql,
+        StateChangeEventHandler keyStateChangeHandler,
+        InnvtDatabaseMigrationReport lastMigrationReport)
     {
         _connection = connection;
         DatabasePath = databasePath;
+        _activeKeyPragmaSql = activeKeyPragmaSql;
+        _keyStateChangeHandler = keyStateChangeHandler;
+        LastMigrationReport = lastMigrationReport;
     }
 
     public string DatabasePath { get; }
+    public InnvtDatabaseMigrationReport LastMigrationReport { get; private set; }
+    public int SchemaVersion => LastMigrationReport.FinalSchemaVersion;
 
-    public static GodhaVaultStore OpenEncrypted(string databasePath, string passphrase)
+    public static IReadOnlyList<IInnvtDatabaseMigration> BuildCanonicalMigrations() =>
+        Array.AsReadOnly<IInnvtDatabaseMigration>(
+        [
+            new InnvtSqlMigration(
+                1,
+                GodhaDatabaseSchemaCatalog.V1MigrationName,
+                GodhaDatabaseSchemaCatalog.V1MigrationDescription,
+                GodhaDatabaseSchemaCatalog.V1SchemaSql),
+            new InnvtSqlMigration(
+                2,
+                GodhaDatabaseSchemaCatalog.V2MigrationName,
+                GodhaDatabaseSchemaCatalog.V2MigrationDescription,
+                GodhaDatabaseSchemaCatalog.V2SchemaSql),
+        ]);
+
+    public static GodhaVaultStore OpenEncrypted(
+        string databasePath,
+        string passphrase,
+        string? snapshotDirectory = null,
+        IEnumerable<IInnvtDatabaseMigration>? additionalMigrations = null,
+        IInnvtBackupEncryptionHook? backupEncryptionHook = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(passphrase);
+        var keyPragmaSql = GodhaDatabaseSchemaCatalog.FormatSqlCipherPassphraseKeySql(passphrase);
+        return OpenEncryptedCore(databasePath, keyPragmaSql, snapshotDirectory, additionalMigrations, backupEncryptionHook);
+    }
 
+    public static GodhaVaultStore OpenEncryptedWithRawKey(
+        string databasePath,
+        ReadOnlySpan<byte> rawKey32,
+        string? snapshotDirectory = null,
+        IEnumerable<IInnvtDatabaseMigration>? additionalMigrations = null,
+        IInnvtBackupEncryptionHook? backupEncryptionHook = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        var keyPragmaSql = GodhaDatabaseSchemaCatalog.FormatSqlCipherHexKeySql(rawKey32);
+        return OpenEncryptedCore(databasePath, keyPragmaSql, snapshotDirectory, additionalMigrations, backupEncryptionHook);
+    }
+
+    private static GodhaVaultStore OpenEncryptedCore(
+        string databasePath,
+        string initialKeyPragmaSql,
+        string? snapshotDirectory,
+        IEnumerable<IInnvtDatabaseMigration>? additionalMigrations,
+        IInnvtBackupEncryptionHook? backupEncryptionHook)
+    {
         GodhaSqlCipherRuntime.EnsureInitialized();
 
         var fullPath = Path.GetFullPath(databasePath);
@@ -48,15 +132,29 @@ public sealed class GodhaVaultStore : IDisposable
         }.ToString();
 
         var conn = new SqliteConnection(connStr);
+        var activeKeySql = initialKeyPragmaSql;
+        GodhaVaultStore? storeRef = null;
+
+        // Re-apply SQLCipher PRAGMA key automatically whenever Wave 35 snapshot guard closes & reopens the connection
+        StateChangeEventHandler stateChangeHandler = (_, args) =>
+        {
+            if (args.CurrentState != ConnectionState.Open)
+                return;
+
+            var keySql = storeRef is not null ? storeRef._activeKeyPragmaSql : activeKeySql;
+            using var keyCmd = conn.CreateCommand();
+            keyCmd.CommandText = keySql;
+            keyCmd.ExecuteNonQuery();
+
+            using var fkCmd = conn.CreateCommand();
+            fkCmd.CommandText = "PRAGMA foreign_keys = ON;";
+            fkCmd.ExecuteNonQuery();
+        };
+        conn.StateChange += stateChangeHandler;
+
         try
         {
             conn.Open();
-            using (var keyCmd = conn.CreateCommand())
-            {
-                var escapedPassphrase = passphrase.Replace("'", "''", StringComparison.Ordinal);
-                keyCmd.CommandText = $"PRAGMA key = '{escapedPassphrase}';";
-                keyCmd.ExecuteNonQuery();
-            }
 
             // Force SQLCipher header decryption / validation immediately so wrong passphrases throw SqliteException
             using (var verifyCmd = conn.CreateCommand())
@@ -65,162 +163,120 @@ public sealed class GodhaVaultStore : IDisposable
                 _ = verifyCmd.ExecuteScalar();
             }
 
-            var store = new GodhaVaultStore(conn, fullPath);
-            store.InitializeSchema();
-            return store;
+            var migrations = additionalMigrations is null
+                ? BuildCanonicalMigrations()
+                : BuildCanonicalMigrations().Concat(additionalMigrations).ToArray();
+
+            var options = new InnvtDatabaseMigrationOptions
+            {
+                ApplicationId = GodhaDatabaseSchemaCatalog.ApplicationId,
+                CurrentAppVersion = GodhaOnboardingContentCatalog.CurrentAppVersion,
+                DatabaseFilePath = fullPath,
+                SnapshotDirectory = snapshotDirectory,
+                MaxRetainedSnapshots = InnvtDatabaseMigrationOptions.DefaultMaxRetainedSnapshots,
+                RequireIntegrityCheckBeforeAndAfter = true,
+                LegacyBaselineVersionProbeAsync = GodhaDatabaseSchemaCatalog.ProbeLegacyGodhaBaselineVersionAsync,
+                PrepareDatabaseFileReplacementAsync = _ =>
+                {
+                    SqliteConnection.ClearPool(conn);
+                    return ValueTask.CompletedTask;
+                },
+                BackupEncryptionHook = backupEncryptionHook,
+            };
+
+            var runner = new InnvtDatabaseMigrationRunner();
+            var report = runner.MigrateAsync(conn, options, migrations).GetAwaiter().GetResult();
+
+            if (report.Outcome is not (InnvtMigrationOutcome.UpToDate or InnvtMigrationOutcome.Migrated))
+            {
+                throw new GodhaVaultMigrationException(report);
+            }
+
+            if (conn.State != ConnectionState.Open)
+                conn.Open();
+
+            storeRef = new GodhaVaultStore(conn, fullPath, activeKeySql, stateChangeHandler, report);
+            return storeRef;
         }
         catch
         {
+            conn.StateChange -= stateChangeHandler;
             conn.Dispose();
             throw;
         }
     }
 
-    private void InitializeSchema()
+    public async Task<InnvtDatabaseMigrationReport> RekeyEncryptedAsync(
+        ReadOnlyMemory<byte> newRawKey32,
+        string? snapshotDirectory = null,
+        IInnvtBackupEncryptionHook? backupEncryptionHook = null,
+        CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var rekeySql = InnvtDatabaseRekeyCoordinator.FormatSqlCipherHexRekeySql(newRawKey32.Span);
+        var nextKeyPragmaSql = GodhaDatabaseSchemaCatalog.FormatSqlCipherHexKeySql(newRawKey32.Span);
+        var previousKeyPragmaSql = _activeKeyPragmaSql;
+
+        var options = new InnvtDatabaseMigrationOptions
+        {
+            ApplicationId = GodhaDatabaseSchemaCatalog.ApplicationId,
+            CurrentAppVersion = GodhaOnboardingContentCatalog.CurrentAppVersion,
+            DatabaseFilePath = DatabasePath,
+            SnapshotDirectory = snapshotDirectory,
+            MaxRetainedSnapshots = InnvtDatabaseMigrationOptions.DefaultMaxRetainedSnapshots,
+            RequireIntegrityCheckBeforeAndAfter = true,
+            LegacyBaselineVersionProbeAsync = GodhaDatabaseSchemaCatalog.ProbeLegacyGodhaBaselineVersionAsync,
+            PrepareDatabaseFileReplacementAsync = _ =>
+            {
+                SqliteConnection.ClearPool(_connection);
+                return ValueTask.CompletedTask;
+            },
+            BackupEncryptionHook = backupEncryptionHook,
+        };
+
+        var report = await InnvtDatabaseRekeyCoordinator.RekeyWithSnapshotProtectionAsync(
+            _connection,
+            options,
+            async (conn, ct) =>
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = rekeySql;
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                _activeKeyPragmaSql = nextKeyPragmaSql;
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (report.Outcome is not (InnvtMigrationOutcome.UpToDate or InnvtMigrationOutcome.Migrated))
+        {
+            _activeKeyPragmaSql = previousKeyPragmaSql;
+        }
+
+        LastMigrationReport = report;
+        return report;
+    }
+
+    public void SetRecoveryMetadata(string key, string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(value);
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = """
-            PRAGMA foreign_keys = ON;
-
-            CREATE TABLE IF NOT EXISTS score_events_ledger (
-                seq_rowid INTEGER PRIMARY KEY AUTOINCREMENT,
-                event_id TEXT NOT NULL UNIQUE,
-                match_id TEXT NOT NULL,
-                relay_id TEXT NOT NULL,
-                lane_number INTEGER NOT NULL,
-                athlete_id TEXT NOT NULL,
-                sequence_number INTEGER NOT NULL,
-                score_tenths INTEGER NOT NULL,
-                is_inner_ten INTEGER NOT NULL,
-                x_um INTEGER NOT NULL,
-                y_um INTEGER NOT NULL,
-                source_kind INTEGER NOT NULL,
-                actor_id TEXT NOT NULL,
-                rule_citation TEXT,
-                supersedes_event_id TEXT,
-                recorded_at_utc TEXT NOT NULL,
-                prev_hash_hex TEXT NOT NULL,
-                entry_hash_hex TEXT NOT NULL
-            );
-
-            CREATE TRIGGER IF NOT EXISTS trg_score_ledger_no_update
-            BEFORE UPDATE ON score_events_ledger
-            BEGIN
-                SELECT RAISE(ABORT, 'IMMUTABLE_SCORE_LEDGER: silent updates are prohibited');
-            END;
-
-            CREATE TRIGGER IF NOT EXISTS trg_score_ledger_no_delete
-            BEFORE DELETE ON score_events_ledger
-            BEGIN
-                SELECT RAISE(ABORT, 'IMMUTABLE_SCORE_LEDGER: silent deletes are prohibited');
-            END;
-
-            CREATE TABLE IF NOT EXISTS equipment_assets (
-                asset_id TEXT PRIMARY KEY,
-                serial_number TEXT NOT NULL,
-                display_name TEXT NOT NULL,
-                category TEXT NOT NULL,
-                safety_expiry_iso TEXT NOT NULL,
-                calibration_note TEXT NOT NULL,
-                status_code INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS exported_credentials (
-                credential_id TEXT PRIMARY KEY,
-                match_id TEXT NOT NULL,
-                athlete_id TEXT NOT NULL,
-                payload_sha256 TEXT NOT NULL,
-                credential_json TEXT NOT NULL,
-                exported_at_utc TEXT NOT NULL
-            );
-
-            CREATE VIRTUAL TABLE IF NOT EXISTS arena_search_fts USING fts5(
-                entity_id UNINDEXED,
-                entity_kind,
-                title,
-                details
-            );
-
-            -- Godha Connect v1 Multi-Tenant Isolation Tables ((tenant_id, branch_id) composite keys)
-            CREATE TABLE IF NOT EXISTS connect_branches (
-                tenant_id TEXT NOT NULL,
-                branch_id TEXT NOT NULL,
-                region_code TEXT,
-                name TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                PRIMARY KEY (tenant_id, branch_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS connect_athletes (
-                tenant_id TEXT NOT NULL,
-                branch_id TEXT NOT NULL,
-                athlete_id TEXT NOT NULL,
-                full_name TEXT NOT NULL,
-                is_minor INTEGER NOT NULL,
-                display_name_mode INTEGER NOT NULL,
-                current_rank_code TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                PRIMARY KEY (tenant_id, branch_id, athlete_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS connect_enrollments (
-                tenant_id TEXT NOT NULL,
-                branch_id TEXT NOT NULL,
-                enrollment_id TEXT NOT NULL,
-                idempotency_key TEXT NOT NULL,
-                is_minor INTEGER NOT NULL,
-                guardian_consent_captured INTEGER NOT NULL,
-                payload_json TEXT NOT NULL,
-                PRIMARY KEY (tenant_id, enrollment_id),
-                UNIQUE (tenant_id, idempotency_key)
-            );
-
-            CREATE TABLE IF NOT EXISTS grading_events_ledger (
-                seq_rowid INTEGER PRIMARY KEY AUTOINCREMENT,
-                event_id TEXT NOT NULL UNIQUE,
-                tenant_id TEXT NOT NULL,
-                branch_id TEXT NOT NULL,
-                grading_session_id TEXT NOT NULL,
-                athlete_id TEXT NOT NULL,
-                from_rank_code TEXT NOT NULL,
-                to_rank_code TEXT NOT NULL,
-                kihon_tenths INTEGER NOT NULL,
-                kata_tenths INTEGER NOT NULL,
-                kumite_tenths INTEGER NOT NULL,
-                passed INTEGER NOT NULL,
-                rule_pack_id TEXT NOT NULL,
-                rule_pack_sha256 TEXT NOT NULL,
-                examiners_json TEXT NOT NULL,
-                recorded_at_utc TEXT NOT NULL,
-                prev_hash_hex TEXT NOT NULL,
-                entry_hash_hex TEXT NOT NULL
-            );
-
-            CREATE TRIGGER IF NOT EXISTS trg_grading_ledger_no_update
-            BEFORE UPDATE ON grading_events_ledger
-            BEGIN
-                SELECT RAISE(ABORT, 'IMMUTABLE_GRADING_LEDGER: silent updates are prohibited');
-            END;
-
-            CREATE TRIGGER IF NOT EXISTS trg_grading_ledger_no_delete
-            BEFORE DELETE ON grading_events_ledger
-            BEGIN
-                SELECT RAISE(ABORT, 'IMMUTABLE_GRADING_LEDGER: silent deletes are prohibited');
-            END;
-
-            CREATE TABLE IF NOT EXISTS connect_credentials (
-                tenant_id TEXT NOT NULL,
-                certificate_code TEXT NOT NULL,
-                branch_id TEXT NOT NULL,
-                athlete_id TEXT NOT NULL,
-                is_revoked INTEGER NOT NULL,
-                revoked_at_utc TEXT,
-                bitstring_version TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                PRIMARY KEY (tenant_id, certificate_code)
-            );
+            INSERT OR REPLACE INTO vault_recovery_metadata (meta_key, meta_value, updated_at_utc)
+            VALUES ($k, $v, $ts);
             """;
+        cmd.Parameters.AddWithValue("$k", key.Trim());
+        cmd.Parameters.AddWithValue("$v", value);
+        cmd.Parameters.AddWithValue("$ts", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         cmd.ExecuteNonQuery();
+    }
+
+    public string? ReadRecoveryMetadata(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT meta_value FROM vault_recovery_metadata WHERE meta_key = $k;";
+        cmd.Parameters.AddWithValue("$k", key.Trim());
+        return cmd.ExecuteScalar() as string;
     }
 
     public void AppendScoreEvent(ScoreLedgerEvent ev)
@@ -601,6 +657,7 @@ public sealed class GodhaVaultStore : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        _connection.StateChange -= _keyStateChangeHandler;
         _connection.Dispose();
         _disposed = true;
     }

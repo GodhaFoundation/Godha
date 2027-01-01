@@ -407,4 +407,42 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("InnvtStartupStage.StartupRecovery", shellVmCs, StringComparison.Ordinal);
         Assert.Contains("QuitRequested?.Invoke", shellVmCs, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Wave35_ZeroLoss_Migrations_Custody_Continuity_RestoreRecovery_And_Toolchain_10_0_405_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var globalJson = File.ReadAllText(Path.Combine(appRoot, "global.json"));
+        var vaultCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Infrastructure", "Storage", "GodhaVaultStore.cs"));
+        var ossMigCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaDatabaseMigrations.cs"));
+        var custodyCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Infrastructure", "Storage", "GodhaKeyCustodyCoordinator.cs"));
+        var programCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Desktop", "Program.cs"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml"));
+        var shellVmCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "ViewModels", "GodhaShellViewModel.cs"));
+
+        // 1. Toolchain lockstep (.NET 10.0.405 + official Xcode 27.3 workload 10.0.405.2)
+        Assert.Contains("\"10.0.405\"", globalJson, StringComparison.Ordinal);
+        Assert.Contains("\"10.0.405.2\"", globalJson, StringComparison.Ordinal);
+
+        // 2. Shared zero-loss DB migrations + SQLCipher StateChange key re-application in LocalSource & OpenSource
+        Assert.Contains("InnvtDatabaseMigrationRunner", vaultCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtDatabaseRekeyCoordinator", vaultCs, StringComparison.Ordinal);
+        Assert.Contains("conn.StateChange", vaultCs, StringComparison.Ordinal);
+        Assert.Contains("DowngradeRequired", vaultCs, StringComparison.Ordinal);
+        Assert.Contains("MigrationFailedRestored", vaultCs, StringComparison.Ordinal);
+
+        Assert.Contains("InnvtContractDatabaseMigrationRunner", ossMigCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtContractDatabaseRekeyCoordinator", ossMigCs, StringComparison.Ordinal);
+        Assert.Contains("connection.StateChange", ossMigCs, StringComparison.Ordinal);
+
+        // 3. Key custody continuity (CustodyUpgradeMasterKeyProvider + InnvtSecureStorage)
+        Assert.Contains("CustodyUpgradeMasterKeyProvider", custodyCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtSecureStorage.Create", programCs, StringComparison.Ordinal);
+
+        // 4. Calm recovery upgrade (Restore from Backup + DowngradeRequired hides Archive & Start Fresh)
+        Assert.Contains("CanRestoreFromBackup=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("BackupSummaryPreview=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("RestoreFromBackupCommand=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("InnvtStartupRecoveryReason.DowngradeRequired", shellVmCs, StringComparison.Ordinal);
+    }
 }

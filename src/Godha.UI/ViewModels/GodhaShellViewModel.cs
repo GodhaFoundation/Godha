@@ -43,6 +43,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     private readonly GodhaOnboardingCoordinator _onboardingCoordinator;
     private readonly Func<GodhaStartupStorageFailure?>? _startupHealthCheck;
     private readonly Func<string, GodhaArchiveResetOutcome>? _archiveProfileAction;
+    private readonly Func<GodhaDiscoveredBackupCandidate, GodhaBackupRestoreOutcome>? _restoreBackupAction;
     private readonly string _profileDirectoryForRecovery;
     private readonly bool _persistBackupsToDisk;
     private readonly string _connectPublishableKey;
@@ -69,6 +70,8 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _startupRecoveryDiagnostics;
     [ObservableProperty] private string? _startupRecoveryArchivePreview;
     [ObservableProperty] private bool _canRetryStartupRecovery = true;
+    [ObservableProperty] private bool _canRestoreFromBackup;
+    [ObservableProperty] private string? _backupSummaryPreview;
     [ObservableProperty] private bool _canArchiveAndStartFresh = true;
     [ObservableProperty] private bool _isStartupRecoveryBusy;
     [ObservableProperty] private string? _startupRecoveryBusyMessage;
@@ -160,6 +163,8 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public IReadOnlyList<InnvtDetectedBackupLocation> DetectedBackupLocations { get; }
     public GodhaBackupRunOutcome? LastBackupOutcome { get; private set; }
     public GodhaArchiveResetOutcome? LastArchiveResetOutcome { get; private set; }
+    public GodhaDiscoveredBackupCandidate? DiscoveredRecoveryBackup { get; private set; }
+    public GodhaBackupRestoreOutcome? LastRestoreOutcome { get; private set; }
 
     public string OnboardingHeadline => GodhaOnboardingContentCatalog.WelcomeHeadline;
     public string OnboardingSubtitle => GodhaOnboardingContentCatalog.WelcomeSubtitle;
@@ -191,7 +196,8 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         bool persistBackupsToDisk = true,
         Func<GodhaStartupStorageFailure?>? startupHealthCheck = null,
         string? profileDirectoryForRecovery = null,
-        Func<string, GodhaArchiveResetOutcome>? archiveProfileAction = null)
+        Func<string, GodhaArchiveResetOutcome>? archiveProfileAction = null,
+        Func<GodhaDiscoveredBackupCandidate, GodhaBackupRestoreOutcome>? restoreBackupAction = null)
     {
         ArgumentNullException.ThrowIfNull(onboardingStateStore);
 
@@ -206,6 +212,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         _persistBackupsToDisk = persistBackupsToDisk;
         _startupHealthCheck = startupHealthCheck;
         _archiveProfileAction = archiveProfileAction;
+        _restoreBackupAction = restoreBackupAction;
         _profileDirectoryForRecovery = string.IsNullOrWhiteSpace(profileDirectoryForRecovery)
             ? _onboardingCoordinator.ProfileRootDirectory
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectoryForRecovery));
@@ -342,6 +349,15 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
 
     private void ApplyStartupRecoveryFailure(GodhaStartupStorageFailure failure)
     {
+        var isDowngrade = failure.Reason == InnvtStartupRecoveryReason.DowngradeRequired;
+        var discovered = isDowngrade
+            ? null
+            : failure.DiscoveredBackup
+              ?? GodhaOnboardingCoordinator.DiscoverLatestRecoveryBackup(
+                  _profileDirectoryForRecovery,
+                  _onboardingCoordinator.LocalFallbackRoot);
+
+        DiscoveredRecoveryBackup = discovered;
         StartupRecoveryReason = failure.Reason;
         StartupRecoveryTitle = null;
         StartupRecoverySummary = null;
@@ -349,9 +365,58 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         StartupRecoveryArchivePreview = string.IsNullOrWhiteSpace(failure.ArchivePreviewPath)
             ? Path.Combine(_profileDirectoryForRecovery, ProfileArchiveCoordinator.DefaultArchiveFolderName)
             : failure.ArchivePreviewPath;
-        CanRetryStartupRecovery = true;
-        CanArchiveAndStartFresh = true;
+        CanRetryStartupRecovery = failure.CanRetry ?? true;
+        CanRestoreFromBackup = !isDowngrade && discovered is not null;
+        BackupSummaryPreview = !isDowngrade ? discovered?.DisplaySummary : null;
+        // Hide/defer Archive & Start Fresh on DowngradeRequired so newer-version local data is never accidentally archived
+        CanArchiveAndStartFresh = !isDowngrade && (failure.CanArchiveAndStartFresh ?? true);
         SyncStartupStage(InnvtStartupStage.StartupRecovery);
+    }
+
+    [RelayCommand]
+    private void RestoreFromBackup()
+    {
+        if (IsStartupRecoveryBusy || DiscoveredRecoveryBackup is null)
+            return;
+
+        IsStartupRecoveryBusy = true;
+        StartupRecoveryBusyMessage = "Restoring your saved workspace from backup…";
+        try
+        {
+            var targetDb = Path.Combine(_profileDirectoryForRecovery, "godha-arena.db");
+            var outcome = _restoreBackupAction is not null
+                ? _restoreBackupAction(DiscoveredRecoveryBackup)
+                : GodhaOnboardingCoordinator.RestoreFromDiscoveredBackup(DiscoveredRecoveryBackup, targetDb);
+
+            LastRestoreOutcome = outcome;
+            if (!outcome.Succeeded)
+            {
+                StartupRecoveryDiagnostics = outcome.ErrorDiagnostics ?? "Backup restore verification failed.";
+                StartupRecoveryStatusMessage =
+                    "We couldn't restore that backup right now. Your existing files remain untouched — try again, safely archive to start fresh, or quit.";
+                SyncStartupStage(InnvtStartupStage.StartupRecovery);
+                return;
+            }
+
+            var postFailure = _startupHealthCheck?.Invoke();
+            if (postFailure is not null)
+            {
+                ApplyStartupRecoveryFailure(postFailure);
+                StartupRecoveryStatusMessage =
+                    "Backup restored, but we still couldn't open your workspace. Try again or inspect technical details.";
+                return;
+            }
+
+            StartupRecoveryDiagnostics = null;
+            StartupRecoveryStatusMessage = null;
+            EvaluateAndSyncStartupStage();
+            RefreshOnboardingAndBackupSummaries();
+        }
+        finally
+        {
+            IsStartupRecoveryBusy = false;
+            StartupRecoveryBusyMessage = null;
+        }
     }
 
     [RelayCommand]
