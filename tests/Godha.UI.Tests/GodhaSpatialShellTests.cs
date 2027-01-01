@@ -484,9 +484,9 @@ public sealed class GodhaSpatialShellTests
     }
 
     [Fact]
-    public void Wave34_Calm_Startup_Recovery_SingleSurface_CollapsedDetails_ArchiveReset_LegacyTerms_And_Quit_Pass_And_Render_2x()
+    public void Wave34_Calm_Startup_Recovery_SingleSurface_CollapsedDetails_ZeroArchive_LegacyTerms_And_Quit_Pass_And_Render_2x()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave34-ui-{Guid.NewGuid():N}");
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave36-ui-{Guid.NewGuid():N}");
         var profileDir = Path.Combine(tempRoot, "profile");
         var stateDir = Path.Combine(profileDir, "Onboarding");
         var backupRoot = Path.Combine(tempRoot, "backups");
@@ -495,10 +495,6 @@ public sealed class GodhaSpatialShellTests
 
         try
         {
-            // Seed existing profile artifacts & a completed onboarding state to verify Archive & Start Fresh
-            var sampleVaultFile = Path.Combine(profileDir, "godha-arena.db");
-            File.WriteAllText(sampleVaultFile, "simulated-unreadable-profile-payload");
-
             var completedStore = new InnvtOnboardingStateStore(stateDir);
             completedStore.Save(new InnvtOnboardingState
             {
@@ -519,8 +515,7 @@ public sealed class GodhaSpatialShellTests
                     ? new GodhaStartupStorageFailure(
                         Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
                         Diagnostics: "Storage open error (SQLite code 26): file is locked or unreadable at godha-arena.db",
-                        ProfileDirectory: profileDir,
-                        ArchivePreviewPath: Path.Combine(profileDir, ProfileArchiveCoordinator.DefaultArchiveFolderName))
+                        ProfileDirectory: profileDir)
                     : null;
 
                 var liveStore = new InnvtOnboardingStateStore(stateDir);
@@ -533,7 +528,7 @@ public sealed class GodhaSpatialShellTests
                     startupHealthCheck: CheckStorage,
                     profileDirectoryForRecovery: profileDir);
 
-                // 1. Starts synchronously in StartupRecovery with strict single-surface exclusivity
+                // 1. Starts synchronously in StartupRecovery with strict single-surface exclusivity and ZERO Archive controls
                 Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
                 Assert.True(vm.IsStartupRecoveryVisible);
                 Assert.False(vm.IsWorkspaceVisible);
@@ -543,15 +538,13 @@ public sealed class GodhaSpatialShellTests
                 var view = new MainShellView { DataContext = vm };
                 Assert.Equal(InnvtStartupStage.StartupRecovery, view.StartupGateHostControl.ActiveStage);
 
-                // Render Desktop Dark, Desktop Light, and Mobile Dark Retina 2x screenshots
                 using (var darkBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                     view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "12-desktop-wave34-startup-recovery-dark-2x.png")))
                 {
                     Assert.Equal(2560, darkBmp.Width);
-                    AssertNonBlankVisual(darkBmp, "Wave 34 Desktop Dark Startup Recovery");
+                    AssertNonBlankVisual(darkBmp, "Wave 36 Desktop Dark Startup Recovery");
                 }
 
-                // Verify single-surface layer exclusivity inside InnvtStartupGateOverlayHost
                 var gateLayers = view.StartupGateHostControl.GetVisualDescendants().OfType<ContentControl>().ToList();
                 var recoveryLayer = gateLayers.First(c => c.Name == "PART_StartupRecoveryLayer");
                 var workspaceLayer = gateLayers.First(c => c.Name == "PART_WorkspaceLayer");
@@ -562,8 +555,14 @@ public sealed class GodhaSpatialShellTests
                 Assert.False(onboardingLayer.IsVisible || onboardingLayer.IsEnabled);
                 Assert.False(whatsNewLayer.IsVisible || whatsNewLayer.IsEnabled);
 
-                // Verify Godha logo badge mounted, MaxWidth <= 580, collapsed technical details by default, and zero jargon in visible copy
+                // Wave 36: ZERO Archive buttons or Archive confirmation banners exist anywhere in the visual tree
                 var recoveryHost = view.StartupRecoveryHostControl;
+                Assert.DoesNotContain(recoveryHost.GetVisualDescendants().OfType<Button>(), b =>
+                    string.Equals(b.Name, "PART_ArchiveButton", StringComparison.Ordinal) ||
+                    (b.Content?.ToString()?.Contains("Archive", StringComparison.OrdinalIgnoreCase) ?? false));
+                Assert.DoesNotContain(recoveryHost.GetVisualDescendants().OfType<Border>(), b =>
+                    string.Equals(b.Name, "PART_ArchiveConfirmBanner", StringComparison.Ordinal));
+
                 var surface = recoveryHost.GetVisualDescendants().OfType<GlassSurface>().First(s => s.Name == "PART_RecoverySurface");
                 var logoHost = recoveryHost.GetVisualDescendants().OfType<ContentControl>().First(c => c.Name == "PART_RecoveryLogoHost");
                 var techCard = recoveryHost.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_TechnicalDetailsCard");
@@ -578,7 +577,6 @@ public sealed class GodhaSpatialShellTests
                 Assert.False(recoveryHost.IsTechnicalDetailsExpanded);
                 Assert.False(techBody.IsVisible);
 
-                // Expand and collapse technical details disclosure
                 techToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(recoveryHost.IsTechnicalDetailsExpanded);
@@ -588,14 +586,14 @@ public sealed class GodhaSpatialShellTests
                 Assert.False(recoveryHost.IsTechnicalDetailsExpanded);
                 Assert.False(techBody.IsVisible);
 
-                // Visible copy must have zero keychain/sqlcipher/vault jargon across all reasons
+                // Visible copy must have zero keychain/sqlcipher/vault/archive jargon across all reasons
                 foreach (var reason in Enum.GetValues<InnvtStartupRecoveryReason>())
                 {
                     vm.StartupRecoveryReason = reason;
                     Dispatcher.UIThread.RunJobs();
                     var titleText = errorTitle.Text ?? string.Empty;
                     var summaryText = errorSummary.Text ?? string.Empty;
-                    foreach (var jargon in new[] { "keychain", "sqlcipher", "vault" })
+                    foreach (var jargon in new[] { "keychain", "sqlcipher", "vault", "archive" })
                     {
                         Assert.DoesNotContain(jargon, titleText, StringComparison.OrdinalIgnoreCase);
                         Assert.DoesNotContain(jargon, summaryText, StringComparison.OrdinalIgnoreCase);
@@ -603,26 +601,25 @@ public sealed class GodhaSpatialShellTests
                 }
                 vm.StartupRecoveryReason = InnvtStartupRecoveryReason.ProfileCorruptOrLocked;
 
-                // Render Desktop Light and Mobile Dark views
                 using (var lightBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                     view, 1280, 800, ThemeVariant.Light, Path.Combine(outDir, "13-desktop-wave34-startup-recovery-light-2x.png")))
                 {
                     Assert.Equal(2560, lightBmp.Width);
-                    AssertNonBlankVisual(lightBmp, "Wave 34 Desktop Light Startup Recovery");
+                    AssertNonBlankVisual(lightBmp, "Wave 36 Desktop Light Startup Recovery");
                 }
 
                 using (var mobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                     view, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "14-mobile-wave34-startup-recovery-dark-2x.png")))
                 {
                     Assert.Equal(786, mobileBmp.Width);
-                    AssertNonBlankVisual(mobileBmp, "Wave 34 Mobile 393x852 Dark Startup Recovery");
+                    AssertNonBlankVisual(mobileBmp, "Wave 36 Mobile 393x852 Dark Startup Recovery");
                 }
 
-                // 2. Retry while still failing keeps recovery open with calm non-jargon status
+                // 2. Retry while still failing keeps recovery open with calm non-jargon, non-archive status
                 vm.RetryStartupRecoveryCommand.Execute(null);
                 Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
                 Assert.NotNull(vm.StartupRecoveryStatusMessage);
-                foreach (var jargon in new[] { "keychain", "sqlcipher", "vault" })
+                foreach (var jargon in new[] { "keychain", "sqlcipher", "vault", "archive" })
                 {
                     Assert.DoesNotContain(jargon, vm.StartupRecoveryStatusMessage!, StringComparison.OrdinalIgnoreCase);
                 }
@@ -635,28 +632,22 @@ public sealed class GodhaSpatialShellTests
                 Assert.Equal(1, quitCount);
                 vm.IsStartupRecoveryBusy = false;
 
-                // 4. Archive & Start Fresh moves existing profile safely + calls IInnvtOnboardingGate.ResetForFreshStart() -> FirstTimeOnboarding
+                // 4. Retry succeeds when storage becomes readable -> transitions cleanly to Workspace with zero garbage dirs
                 simulateFailure = false;
-                vm.ArchiveAndStartFreshCommand.Execute(null);
-                Assert.NotNull(vm.LastArchiveResetOutcome);
-                Assert.True(vm.LastArchiveResetOutcome!.Succeeded);
-                Assert.True(File.Exists(vm.LastArchiveResetOutcome.ReceiptPath));
-                Assert.False(File.Exists(sampleVaultFile));
-                Assert.Contains("godha-arena.db", vm.LastArchiveResetOutcome.ArchivedRelativeFiles);
+                vm.RetryStartupRecoveryCommand.Execute(null);
+                Assert.Equal(InnvtStartupStage.Workspace, vm.ActiveStartupStage);
+                Assert.True(vm.IsWorkspaceVisible);
+                Assert.False(Directory.Exists(Path.Combine(profileDir, "recovery-archives")));
 
-                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vm.StartupRoute);
-                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
-                Assert.True(vm.IsFirstRunOnboardingVisible);
-                Assert.False(vm.IsStartupRecoveryVisible);
-                Assert.False(vm.IsWorkspaceVisible);
+                // 5. Direct onboarding gate ResetForFreshStart() resets onboarding cleanly without creating garbage dirs
+                using var coordinatorForReset = new GodhaOnboardingCoordinator(liveStore);
+                coordinatorForReset.ResetForFreshStart();
+                var reloadedAfterReset = new InnvtOnboardingStateStore(stateDir);
+                using var vmAfterReset = new GodhaShellViewModel(reloadedAfterReset, null, "0.1.0", backupRoot, persistBackupsToDisk: false);
+                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vmAfterReset.StartupRoute);
+                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vmAfterReset.ActiveStartupStage);
 
-                // Cold reload after Archive & Start Fresh also evaluates to FirstTimeOnboarding
-                var reloadedAfterArchive = new InnvtOnboardingStateStore(stateDir);
-                using var vmAfterArchive = new GodhaShellViewModel(reloadedAfterArchive, null, "0.1.0", backupRoot, persistBackupsToDisk: false);
-                Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, vmAfterArchive.StartupRoute);
-                Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vmAfterArchive.ActiveStartupStage);
-
-                // 5. Legacy "legacy-*" terms version NEVER silently bypasses Wave 33 Visual Onboarding
+                // 6. Legacy "legacy-*" terms version NEVER silently bypasses Wave 33 Visual Onboarding
                 var legacyStateDir = Path.Combine(tempRoot, "legacy-state");
                 var legacyStore = new InnvtOnboardingStateStore(legacyStateDir);
                 legacyStore.Save(new InnvtOnboardingState
@@ -748,11 +739,10 @@ public sealed class GodhaSpatialShellTests
                     startupHealthCheck: CheckStorage,
                     profileDirectoryForRecovery: profileDir);
 
-                // Auto-discovered verified snapshot enables Restore from Backup with calmer hierarchy
+                // Auto-discovered verified snapshot enables Restore from Backup with zero Archive controls
                 Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
                 Assert.True(vm.CanRestoreFromBackup);
                 Assert.NotNull(vm.BackupSummaryPreview);
-                Assert.True(vm.CanArchiveAndStartFresh);
 
                 var view = new MainShellView { DataContext = vm };
 
@@ -760,27 +750,27 @@ public sealed class GodhaSpatialShellTests
                     view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "15-desktop-wave35-restore-backup-dark-2x.png")))
                 {
                     Assert.Equal(2560, darkBmp.Width);
-                    AssertNonBlankVisual(darkBmp, "Wave 35 Desktop Dark Restore from Backup");
+                    AssertNonBlankVisual(darkBmp, "Wave 36 Desktop Dark Restore from Backup");
                 }
 
                 var recoveryHost = view.StartupRecoveryHostControl;
                 var restoreBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_RestoreBackupButton");
                 var retryBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_RetryButton");
-                var archiveBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ArchiveButton");
+                var quitBtn = recoveryHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_QuitButton");
                 var backupBanner = recoveryHost.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_BackupSummaryBanner");
                 var errorTitle = recoveryHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
                 var errorSummary = recoveryHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorSummary");
 
-                // Calmer hierarchy: Restore from Backup is .primary; Archive & Start Fresh is strictly calm .secondary at rest
+                // Calmer Wave 36 zero-garbage hierarchy: Restore from Backup (.primary), Try Again (.secondary), Quit (.secondary), ZERO Archive button
                 Assert.True(backupBanner.IsVisible);
                 Assert.True(restoreBtn.IsVisible);
                 Assert.Contains("primary", restoreBtn.Classes);
                 Assert.Contains("secondary", retryBtn.Classes);
-                Assert.Contains("secondary", archiveBtn.Classes);
-                Assert.DoesNotContain("destructive", archiveBtn.Classes);
-                Assert.DoesNotContain("primary", archiveBtn.Classes);
+                Assert.True(quitBtn.IsVisible);
+                Assert.DoesNotContain(recoveryHost.GetVisualDescendants().OfType<Button>(), b =>
+                    string.Equals(b.Name, "PART_ArchiveButton", StringComparison.Ordinal));
 
-                foreach (var jargon in new[] { "keychain", "sqlcipher", "vault" })
+                foreach (var jargon in new[] { "keychain", "sqlcipher", "vault", "archive" })
                 {
                     Assert.DoesNotContain(jargon, errorTitle.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
                     Assert.DoesNotContain(jargon, errorSummary.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
@@ -791,14 +781,14 @@ public sealed class GodhaSpatialShellTests
                     view, 1280, 800, ThemeVariant.Light, Path.Combine(outDir, "16-desktop-wave35-restore-backup-light-2x.png")))
                 {
                     Assert.Equal(2560, lightBmp.Width);
-                    AssertNonBlankVisual(lightBmp, "Wave 35 Desktop Light Restore from Backup");
+                    AssertNonBlankVisual(lightBmp, "Wave 36 Desktop Light Restore from Backup");
                 }
 
                 using (var mobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                     view, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "17-mobile-wave35-restore-backup-dark-2x.png")))
                 {
                     Assert.Equal(786, mobileBmp.Width);
-                    AssertNonBlankVisual(mobileBmp, "Wave 35 Mobile Dark Restore from Backup");
+                    AssertNonBlankVisual(mobileBmp, "Wave 36 Mobile Dark Restore from Backup");
                 }
 
                 // Executing RestoreFromBackup verifies SHA-384, restores exact bytes, and transitions cleanly to Workspace
@@ -810,7 +800,7 @@ public sealed class GodhaSpatialShellTests
                 Assert.Equal(InnvtStartupStage.Workspace, vm.ActiveStartupStage);
                 Assert.True(vm.IsWorkspaceVisible);
 
-                // 3. DowngradeRequired hides/defers Archive & Start Fresh and shows calm update guidance
+                // 3. DowngradeRequired hides Try Again & Restore from Backup -> shows ONLY calm Quit + Technical details
                 using var vmDowngrade = new GodhaShellViewModel(
                     onboardingStateStore: completedStore,
                     backupLocationResolver: null,
@@ -824,25 +814,26 @@ public sealed class GodhaSpatialShellTests
                     profileDirectoryForRecovery: profileDir);
 
                 Assert.Equal(InnvtStartupStage.StartupRecovery, vmDowngrade.ActiveStartupStage);
-                Assert.False(vmDowngrade.CanArchiveAndStartFresh);
+                Assert.False(vmDowngrade.CanRetryStartupRecovery);
                 Assert.False(vmDowngrade.CanRestoreFromBackup);
-                Assert.True(vmDowngrade.CanRetryStartupRecovery);
 
                 var downgradeView = new MainShellView { DataContext = vmDowngrade };
                 using (var dgBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                     downgradeView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "18-desktop-wave35-downgrade-protection-dark-2x.png")))
                 {
                     Assert.Equal(2560, dgBmp.Width);
-                    AssertNonBlankVisual(dgBmp, "Wave 35 Desktop Dark Downgrade Protection");
+                    AssertNonBlankVisual(dgBmp, "Wave 36 Desktop Dark Downgrade Protection");
                 }
 
                 var dgHost = downgradeView.StartupRecoveryHostControl;
-                var dgArchiveBtn = dgHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ArchiveButton");
+                var dgRetryBtn = dgHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_RetryButton");
+                var dgQuitBtn = dgHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_QuitButton");
                 var dgTitle = dgHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
-                Assert.False(dgArchiveBtn.IsVisible);
+                Assert.False(dgRetryBtn.IsVisible);
+                Assert.True(dgQuitBtn.IsVisible);
                 Assert.Contains("Update Godha", dgTitle.Text ?? string.Empty, StringComparison.Ordinal);
 
-                // 4. MigrationFailedRestored displays calm zero-data-loss copy with Archive strictly secondary
+                // 4. MigrationFailedRestored displays calm zero-data-loss copy with ZERO Archive buttons
                 using var vmFailedRestored = new GodhaShellViewModel(
                     onboardingStateStore: completedStore,
                     backupLocationResolver: null,
@@ -860,14 +851,13 @@ public sealed class GodhaSpatialShellTests
                     frView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "19-desktop-wave35-migration-failed-restored-dark-2x.png")))
                 {
                     Assert.Equal(2560, frBmp.Width);
-                    AssertNonBlankVisual(frBmp, "Wave 35 Desktop Dark Migration Failed Restored");
+                    AssertNonBlankVisual(frBmp, "Wave 36 Desktop Dark Migration Failed Restored");
                 }
                 var frHost = frView.StartupRecoveryHostControl;
                 var frTitle = frHost.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "PART_ErrorTitle");
-                var frArchive = frHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ArchiveButton");
                 Assert.Contains("data is safe", frTitle.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-                Assert.Contains("secondary", frArchive.Classes);
-                Assert.DoesNotContain("destructive", frArchive.Classes);
+                Assert.DoesNotContain(frHost.GetVisualDescendants().OfType<Button>(), b =>
+                    string.Equals(b.Name, "PART_ArchiveButton", StringComparison.Ordinal));
             });
         }
         finally

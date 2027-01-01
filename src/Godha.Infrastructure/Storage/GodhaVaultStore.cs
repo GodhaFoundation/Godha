@@ -175,6 +175,7 @@ public sealed class GodhaVaultStore : IDisposable
                 SnapshotDirectory = snapshotDirectory,
                 MaxRetainedSnapshots = InnvtDatabaseMigrationOptions.DefaultMaxRetainedSnapshots,
                 RequireIntegrityCheckBeforeAndAfter = true,
+                DeleteTemporarySnapshotAfterVerifiedSuccess = true,
                 LegacyBaselineVersionProbeAsync = GodhaDatabaseSchemaCatalog.ProbeLegacyGodhaBaselineVersionAsync,
                 PrepareDatabaseFileReplacementAsync = _ =>
                 {
@@ -225,6 +226,7 @@ public sealed class GodhaVaultStore : IDisposable
             SnapshotDirectory = snapshotDirectory,
             MaxRetainedSnapshots = InnvtDatabaseMigrationOptions.DefaultMaxRetainedSnapshots,
             RequireIntegrityCheckBeforeAndAfter = true,
+            DeleteTemporarySnapshotAfterVerifiedSuccess = true,
             LegacyBaselineVersionProbeAsync = GodhaDatabaseSchemaCatalog.ProbeLegacyGodhaBaselineVersionAsync,
             PrepareDatabaseFileReplacementAsync = _ =>
             {

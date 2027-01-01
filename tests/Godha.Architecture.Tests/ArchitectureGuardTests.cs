@@ -390,18 +390,18 @@ public sealed class ArchitectureGuardTests
         var catalogCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaOnboardingContentCatalog.cs"));
         var shellVmCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "ViewModels", "GodhaShellViewModel.cs"));
 
-        // 1. Single full-viewport Wave 34 startup gate overlay + calm single-surface recovery host
+        // 1. Single full-viewport Wave 34/36 startup gate overlay + calm single-surface recovery host
         Assert.Contains("<fwo:InnvtStartupGateOverlayHost", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtStartupRecoveryHost", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("DetailDiagnostics=", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("ArchiveAndStartFreshCommand=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("RetryCommand=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("RestoreFromBackupCommand=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("QuitCommand=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("StartupRecoveryHost.LogoContent = new GodhaLogoSlot", mainShellCs, StringComparison.Ordinal);
 
         // 2. ResetForFreshStart() & RequiresInitialTermsAcceptance wired in BOTH LocalSource and OpenSource adapters
         Assert.Contains("ResetForFreshStart()", coordinatorCs, StringComparison.Ordinal);
         Assert.Contains("RequiresInitialTermsAcceptance", coordinatorCs, StringComparison.Ordinal);
-        Assert.Contains("ProfileArchiveCoordinator.ArchiveProfile", coordinatorCs, StringComparison.Ordinal);
         Assert.Contains("ResetForFreshStart()", catalogCs, StringComparison.Ordinal);
         Assert.Contains("RequiresInitialTermsAcceptance", catalogCs, StringComparison.Ordinal);
         Assert.Contains("InnvtStartupStage.StartupRecovery", shellVmCs, StringComparison.Ordinal);
@@ -424,25 +424,64 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("\"10.0.405\"", globalJson, StringComparison.Ordinal);
         Assert.Contains("\"10.0.405.2\"", globalJson, StringComparison.Ordinal);
 
-        // 2. Shared zero-loss DB migrations + SQLCipher StateChange key re-application in LocalSource & OpenSource
+        // 2. Shared zero-loss DB migrations + SQLCipher StateChange key re-application + Wave 36 zero-garbage cleanup
         Assert.Contains("InnvtDatabaseMigrationRunner", vaultCs, StringComparison.Ordinal);
         Assert.Contains("InnvtDatabaseRekeyCoordinator", vaultCs, StringComparison.Ordinal);
+        Assert.Contains("DeleteTemporarySnapshotAfterVerifiedSuccess = true", vaultCs, StringComparison.Ordinal);
         Assert.Contains("conn.StateChange", vaultCs, StringComparison.Ordinal);
         Assert.Contains("DowngradeRequired", vaultCs, StringComparison.Ordinal);
         Assert.Contains("MigrationFailedRestored", vaultCs, StringComparison.Ordinal);
 
         Assert.Contains("InnvtContractDatabaseMigrationRunner", ossMigCs, StringComparison.Ordinal);
         Assert.Contains("InnvtContractDatabaseRekeyCoordinator", ossMigCs, StringComparison.Ordinal);
+        Assert.Contains("DeleteTemporarySnapshotAfterVerifiedSuccess = true", ossMigCs, StringComparison.Ordinal);
         Assert.Contains("connection.StateChange", ossMigCs, StringComparison.Ordinal);
 
         // 3. Key custody continuity (CustodyUpgradeMasterKeyProvider + InnvtSecureStorage)
         Assert.Contains("CustodyUpgradeMasterKeyProvider", custodyCs, StringComparison.Ordinal);
         Assert.Contains("InnvtSecureStorage.Create", programCs, StringComparison.Ordinal);
 
-        // 4. Calm recovery upgrade (Restore from Backup + DowngradeRequired hides Archive & Start Fresh)
+        // 4. Calm recovery upgrade (Restore from Backup + DowngradeRequired hides Try Again)
         Assert.Contains("CanRestoreFromBackup=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("BackupSummaryPreview=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("RestoreFromBackupCommand=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("InnvtStartupRecoveryReason.DowngradeRequired", shellVmCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Wave36_Zero_ArchiveAndStartFresh_And_ZeroGarbage_Recovery_Enforced_Across_App_Src()
+    {
+        var appRoot = ResolveAppRoot();
+        string[] bannedWave36Tokens =
+        [
+            "ArchiveAndStartFresh",
+            "CanArchiveAndStartFresh",
+            "ProfileArchiveCoordinator",
+            "ArchiveDestinationPreview",
+            "ArchiveConfirmationMessage",
+            "PART_ArchiveButton",
+            "PART_ArchiveConfirmBanner",
+            "recovery-archives",
+            "Archive & Start Fresh",
+            "lost-key-",
+        ];
+
+        var violations = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is not (".cs" or ".axaml"))
+                continue;
+
+            var rel = Path.GetRelativePath(appRoot, file);
+            var content = File.ReadAllText(file);
+            foreach (var token in bannedWave36Tokens)
+            {
+                if (content.Contains(token, StringComparison.OrdinalIgnoreCase))
+                    violations.Add($"{rel} contains permanently removed Wave 36 token '{token}'");
+            }
+        }
+
+        Assert.Empty(violations);
     }
 }

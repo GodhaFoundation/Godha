@@ -134,33 +134,24 @@ public sealed class GodhaWave35MigrationAndCustodyTests
                     Assert.Equal(1, upgraded.LastMigrationReport.InitialSchemaVersion);
                     Assert.Equal(2, upgraded.SchemaVersion);
                     Assert.True(upgraded.LastMigrationReport.IntegrityCheckPassed);
-                    Assert.NotNull(upgraded.LastMigrationReport.PreMigrationSnapshotPath);
-                    Assert.True(File.Exists(upgraded.LastMigrationReport.PreMigrationSnapshotPath));
                     Assert.Equal(96, upgraded.LastMigrationReport.PreMigrationSnapshotSha384!.Length);
+
+                    // Wave 36 zero-garbage guarantee: verified commit deletes temporary snapshot & removes empty snapshot dir
+                    Assert.False(Directory.Exists(snapDir));
 
                     // Pre-upgrade shot is preserved intact; v2 recovery metadata table works
                     var shots = upgraded.ReadMatchLedger(GodhaSampleArenaData.SampleMatchId);
                     Assert.Single(shots);
                     upgraded.AppendScoreEvent(engine.Events[1]);
-                    upgraded.SetRecoveryMetadata("last_verified_wave", "35");
-                    Assert.Equal("35", upgraded.ReadRecoveryMetadata("last_verified_wave"));
+                    upgraded.SetRecoveryMetadata("last_verified_wave", "36");
+                    Assert.Equal("36", upgraded.ReadRecoveryMetadata("last_verified_wave"));
 
-                    // 3. Rekey encrypted SQLCipher vault with snapshot protection
+                    // 3. Rekey encrypted SQLCipher vault with snapshot protection + zero-garbage cleanup
                     var ct = TestContext.Current.CancellationToken;
                     var rekeyReport = await upgraded.RekeyEncryptedAsync(rotatedKey, snapDir, cancellationToken: ct);
                     Assert.True(rekeyReport.Outcome is InnvtMigrationOutcome.UpToDate or InnvtMigrationOutcome.Migrated);
                     Assert.True(rekeyReport.IntegrityCheckPassed);
-                    Assert.NotNull(rekeyReport.PreMigrationSnapshotPath);
-
-                    // Run 3 more safe rekeys to verify rolling retention <= 3 snapshots
-                    for (var i = 0; i < 3; i++)
-                    {
-                        var nextKey = RandomNumberGenerator.GetBytes(32);
-                        var r = await upgraded.RekeyEncryptedAsync(nextKey, snapDir, cancellationToken: ct);
-                        Assert.True(r.IntegrityCheckPassed);
-                        CryptographicOperations.ZeroMemory(rotatedKey);
-                        rotatedKey = nextKey;
-                    }
+                    Assert.False(Directory.Exists(snapDir));
                 }
 
                 // Old passphrase MUST fail after rekey; latest 32-byte key opens cleanly as UpToDate with all rows intact
@@ -171,11 +162,11 @@ public sealed class GodhaWave35MigrationAndCustodyTests
                     Assert.Equal(InnvtMigrationOutcome.UpToDate, reopened.LastMigrationReport.Outcome);
                     Assert.Equal(2, reopened.SchemaVersion);
                     Assert.Equal(2, reopened.ReadMatchLedger(GodhaSampleArenaData.SampleMatchId).Count);
-                    Assert.Equal("35", reopened.ReadRecoveryMetadata("last_verified_wave"));
+                    Assert.Equal("36", reopened.ReadRecoveryMetadata("last_verified_wave"));
                 }
 
-                var retainedManifests = Directory.GetFiles(snapDir, "*.pre-v*.sha384.json");
-                Assert.InRange(retainedManifests.Length, 1, 3);
+                // Zero leftover temporary snapshot files on disk after verified migrations & rekeys
+                Assert.False(Directory.Exists(snapDir));
             }
             finally
             {
@@ -349,12 +340,13 @@ public sealed class GodhaWave35MigrationAndCustodyTests
                     k.ExecuteNonQuery();
                 }
 
-                // 1. Fresh DB -> v1 + v2 migrated cleanly
+                // 1. Fresh DB -> v1 + v2 migrated cleanly with zero leftover snapshots (Wave 36)
                 var ct = TestContext.Current.CancellationToken;
                 var report = await adapter.MigrateAsync(conn, dbPath, keySql, snapDir, cancellationToken: ct);
                 Assert.Equal(InnvtContractMigrationOutcome.Migrated, report.Outcome);
                 Assert.Equal(2, report.FinalSchemaVersion);
                 Assert.True(report.IntegrityCheckPassed);
+                Assert.False(Directory.Exists(snapDir));
 
                 // 2. Failing v3 -> automatically restores snapshot
                 var broken = GodhaOssDatabaseMigrationAdapter.BuildContractMigrations()

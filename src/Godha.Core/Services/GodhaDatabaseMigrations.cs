@@ -280,6 +280,7 @@ public sealed class GodhaOssDatabaseMigrationAdapter
                 SnapshotDirectory = snapshotDirectory,
                 MaxRetainedSnapshots = InnvtContractDatabaseMigrationOptions.DefaultMaxRetainedSnapshots,
                 RequireIntegrityCheckBeforeAndAfter = true,
+                DeleteTemporarySnapshotAfterVerifiedSuccess = true,
                 LegacyBaselineVersionProbeAsync = GodhaDatabaseSchemaCatalog.ProbeLegacyGodhaBaselineVersionAsync,
             };
 
@@ -332,6 +333,7 @@ public sealed class GodhaOssDatabaseMigrationAdapter
             SnapshotDirectory = snapshotDirectory,
             MaxRetainedSnapshots = InnvtContractDatabaseMigrationOptions.DefaultMaxRetainedSnapshots,
             RequireIntegrityCheckBeforeAndAfter = true,
+            DeleteTemporarySnapshotAfterVerifiedSuccess = true,
             LegacyBaselineVersionProbeAsync = GodhaDatabaseSchemaCatalog.ProbeLegacyGodhaBaselineVersionAsync,
         };
 

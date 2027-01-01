@@ -166,7 +166,7 @@
         </fw:InnvtSpatialShell>
       </fwo:InnvtStartupGateOverlayHost.WorkspaceContent>
 
-      <!-- Wave 34/35 Calm Single-Surface Startup Recovery Host (Restore from Backup, Downgrade Protection, Collapsed Technical Details, Non-Blocking Quit) -->
+      <!-- Wave 36 Calm Zero-Garbage Single-Surface Startup Recovery Host (Try Again, Restore from Backup, Quit, Collapsed Technical Details) -->
       <fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>
         <fw:InnvtStartupRecoveryHost x:Name="StartupRecoveryHost"
                                      AppDisplayName="Godha"
@@ -174,19 +174,16 @@
                                      ErrorTitle="{Binding StartupRecoveryTitle}"
                                      ErrorSummary="{Binding StartupRecoverySummary}"
                                      DetailDiagnostics="{Binding StartupRecoveryDiagnostics}"
-                                     ArchiveDestinationPreview="{Binding StartupRecoveryArchivePreview}"
                                      CanRetry="{Binding CanRetryStartupRecovery}"
                                      CanRestoreFromBackup="{Binding CanRestoreFromBackup}"
                                      BackupSummaryPreview="{Binding BackupSummaryPreview}"
                                      CanMigrateLegacyKey="False"
-                                     CanArchiveAndStartFresh="{Binding CanArchiveAndStartFresh}"
                                      IsSolid="{Binding IsSolidGlass}"
                                      IsBusy="{Binding IsStartupRecoveryBusy}"
                                      BusyMessage="{Binding StartupRecoveryBusyMessage}"
                                      StatusMessage="{Binding StartupRecoveryStatusMessage}"
                                      RetryCommand="{Binding RetryStartupRecoveryCommand}"
                                      RestoreFromBackupCommand="{Binding RestoreFromBackupCommand}"
-                                     ArchiveAndStartFreshCommand="{Binding ArchiveAndStartFreshCommand}"
                                      QuitCommand="{Binding QuitFromStartupRecoveryCommand}" />
       </fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>
 

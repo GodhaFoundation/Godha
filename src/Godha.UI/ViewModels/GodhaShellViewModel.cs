@@ -42,7 +42,6 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     private readonly GodhaConnectService _connectService;
     private readonly GodhaOnboardingCoordinator _onboardingCoordinator;
     private readonly Func<GodhaStartupStorageFailure?>? _startupHealthCheck;
-    private readonly Func<string, GodhaArchiveResetOutcome>? _archiveProfileAction;
     private readonly Func<GodhaDiscoveredBackupCandidate, GodhaBackupRestoreOutcome>? _restoreBackupAction;
     private readonly string _profileDirectoryForRecovery;
     private readonly bool _persistBackupsToDisk;
@@ -68,11 +67,9 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _startupRecoveryTitle;
     [ObservableProperty] private string? _startupRecoverySummary;
     [ObservableProperty] private string? _startupRecoveryDiagnostics;
-    [ObservableProperty] private string? _startupRecoveryArchivePreview;
     [ObservableProperty] private bool _canRetryStartupRecovery = true;
     [ObservableProperty] private bool _canRestoreFromBackup;
     [ObservableProperty] private string? _backupSummaryPreview;
-    [ObservableProperty] private bool _canArchiveAndStartFresh = true;
     [ObservableProperty] private bool _isStartupRecoveryBusy;
     [ObservableProperty] private string? _startupRecoveryBusyMessage;
     [ObservableProperty] private string? _startupRecoveryStatusMessage;
@@ -162,7 +159,6 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public InnvtWhatsNewRelease CurrentWhatsNewRelease { get; }
     public IReadOnlyList<InnvtDetectedBackupLocation> DetectedBackupLocations { get; }
     public GodhaBackupRunOutcome? LastBackupOutcome { get; private set; }
-    public GodhaArchiveResetOutcome? LastArchiveResetOutcome { get; private set; }
     public GodhaDiscoveredBackupCandidate? DiscoveredRecoveryBackup { get; private set; }
     public GodhaBackupRestoreOutcome? LastRestoreOutcome { get; private set; }
 
@@ -196,7 +192,6 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         bool persistBackupsToDisk = true,
         Func<GodhaStartupStorageFailure?>? startupHealthCheck = null,
         string? profileDirectoryForRecovery = null,
-        Func<string, GodhaArchiveResetOutcome>? archiveProfileAction = null,
         Func<GodhaDiscoveredBackupCandidate, GodhaBackupRestoreOutcome>? restoreBackupAction = null)
     {
         ArgumentNullException.ThrowIfNull(onboardingStateStore);
@@ -211,7 +206,6 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             localFallbackRoot: localBackupFallbackRoot);
         _persistBackupsToDisk = persistBackupsToDisk;
         _startupHealthCheck = startupHealthCheck;
-        _archiveProfileAction = archiveProfileAction;
         _restoreBackupAction = restoreBackupAction;
         _profileDirectoryForRecovery = string.IsNullOrWhiteSpace(profileDirectoryForRecovery)
             ? _onboardingCoordinator.ProfileRootDirectory
@@ -362,14 +356,10 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         StartupRecoveryTitle = null;
         StartupRecoverySummary = null;
         StartupRecoveryDiagnostics = failure.Diagnostics;
-        StartupRecoveryArchivePreview = string.IsNullOrWhiteSpace(failure.ArchivePreviewPath)
-            ? Path.Combine(_profileDirectoryForRecovery, ProfileArchiveCoordinator.DefaultArchiveFolderName)
-            : failure.ArchivePreviewPath;
-        CanRetryStartupRecovery = failure.CanRetry ?? true;
+        // Wave 36: Try Again is hidden on DowngradeRequired; only calm Quit + technical details remain
+        CanRetryStartupRecovery = !isDowngrade && (failure.CanRetry ?? true);
         CanRestoreFromBackup = !isDowngrade && discovered is not null;
         BackupSummaryPreview = !isDowngrade ? discovered?.DisplaySummary : null;
-        // Hide/defer Archive & Start Fresh on DowngradeRequired so newer-version local data is never accidentally archived
-        CanArchiveAndStartFresh = !isDowngrade && (failure.CanArchiveAndStartFresh ?? true);
         SyncStartupStage(InnvtStartupStage.StartupRecovery);
     }
 
@@ -393,7 +383,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             {
                 StartupRecoveryDiagnostics = outcome.ErrorDiagnostics ?? "Backup restore verification failed.";
                 StartupRecoveryStatusMessage =
-                    "We couldn't restore that backup right now. Your existing files remain untouched — try again, safely archive to start fresh, or quit.";
+                    "We couldn't restore that backup right now. Your existing files remain untouched — try again or quit.";
                 SyncStartupStage(InnvtStartupStage.StartupRecovery);
                 return;
             }
@@ -432,58 +422,14 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             var failure = _startupHealthCheck?.Invoke();
             if (failure is not null)
             {
-                StartupRecoveryReason = failure.Reason;
-                StartupRecoveryDiagnostics = failure.Diagnostics;
+                ApplyStartupRecoveryFailure(failure);
                 StartupRecoveryStatusMessage =
-                    "We still couldn't open your saved workspace. Your files remain unchanged — try again, safely archive them to start fresh, or quit.";
-                SyncStartupStage(InnvtStartupStage.StartupRecovery);
+                    "We still couldn't open your saved workspace. Your files remain unchanged — restore from a backup, try again, or quit.";
                 return;
             }
 
             StartupRecoveryDiagnostics = null;
             StartupRecoveryStatusMessage = null;
-            EvaluateAndSyncStartupStage();
-            RefreshOnboardingAndBackupSummaries();
-        }
-        finally
-        {
-            IsStartupRecoveryBusy = false;
-            StartupRecoveryBusyMessage = null;
-        }
-    }
-
-    [RelayCommand]
-    private void ArchiveAndStartFresh()
-    {
-        if (IsStartupRecoveryBusy)
-            return;
-
-        IsStartupRecoveryBusy = true;
-        StartupRecoveryBusyMessage = "Safely moving your existing files to a recovery archive…";
-        try
-        {
-            var outcome = _archiveProfileAction is not null
-                ? _archiveProfileAction(_profileDirectoryForRecovery)
-                : _onboardingCoordinator.ArchiveProfileAndResetOnboarding(_profileDirectoryForRecovery);
-
-            LastArchiveResetOutcome = outcome;
-            if (!outcome.Succeeded)
-            {
-                StartupRecoveryDiagnostics = outcome.ErrorDiagnostics ?? "Unable to move existing profile files.";
-                StartupRecoveryStatusMessage =
-                    "We couldn't archive your saved files right now. Nothing was deleted — try again or quit.";
-                SyncStartupStage(InnvtStartupStage.StartupRecovery);
-                return;
-            }
-
-            // Guarantee onboarding gate reset across both custom and default archive paths
-            _onboardingCoordinator.ResetForFreshStart();
-            SelectedBackupProvider = InnvtBackupProvider.LocalOnly;
-            BackupCustomPath = null;
-            SelectedBackupCadence = InnvtBackupCadence.Daily;
-            StartupRecoveryDiagnostics = null;
-            StartupRecoveryStatusMessage = null;
-
             EvaluateAndSyncStartupStage();
             RefreshOnboardingAndBackupSummaries();
         }

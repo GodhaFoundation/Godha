@@ -131,28 +131,15 @@ public sealed record GodhaBackupRestoreOutcome(
 
 /// <summary>
 /// Diagnostic payload emitted when startup storage health verification fails, routed into
-/// Framework Wave 34/35 <c>InnvtStartupRecoveryHost</c> with technical details collapsed by default.
+/// Framework Wave 36 <c>InnvtStartupRecoveryHost</c> with technical details collapsed by default
+/// and zero destructive/garbage archive actions.
 /// </summary>
 public sealed record GodhaStartupStorageFailure(
     InnvtStartupRecoveryReason Reason,
     string Diagnostics,
     string? ProfileDirectory = null,
-    string? ArchivePreviewPath = null,
     GodhaDiscoveredBackupCandidate? DiscoveredBackup = null,
-    bool? CanRetry = null,
-    bool? CanArchiveAndStartFresh = null);
-
-/// <summary>
-/// Outcome of safely archiving an existing Godha profile directory via Framework's
-/// <see cref="ProfileArchiveCoordinator"/> and resetting onboarding state via
-/// <see cref="IInnvtOnboardingGate.ResetForFreshStart"/>.
-/// </summary>
-public sealed record GodhaArchiveResetOutcome(
-    bool Succeeded,
-    string? ArchiveDirectoryPath,
-    string? ReceiptPath,
-    IReadOnlyList<string> ArchivedRelativeFiles,
-    string? ErrorDiagnostics = null);
+    bool? CanRetry = null);
 
 /// <summary>
 /// Outcome of executing a CNSA 2.0 Post-Quantum encrypted backup (<c>INNVTKE1</c> ML-KEM-1024 +
@@ -235,36 +222,6 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         InnvtOnboardingState.RequiresInitialTermsAcceptance(termsAcceptedVersion);
 
     public InnvtOnboardingState ResetForFreshStart() => _gate.ResetForFreshStart();
-
-    public GodhaArchiveResetOutcome ArchiveProfileAndResetOnboarding(
-        string? profileDirectory = null,
-        string? archiveParentDirectory = null)
-    {
-        var targetProfile = string.IsNullOrWhiteSpace(profileDirectory)
-            ? _localFallbackRoot
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
-
-        var archiveResult = ProfileArchiveCoordinator.ArchiveProfile(
-            profileDirectory: targetProfile,
-            archiveParentDirectory: archiveParentDirectory);
-
-        if (!archiveResult.Succeeded)
-        {
-            return new GodhaArchiveResetOutcome(
-                Succeeded: false,
-                ArchiveDirectoryPath: archiveResult.ArchiveDirectoryPath,
-                ReceiptPath: archiveResult.ReceiptPath,
-                ArchivedRelativeFiles: archiveResult.ArchivedRelativeFiles,
-                ErrorDiagnostics: archiveResult.ErrorMessage ?? "Profile archive failed.");
-        }
-
-        _gate.ResetForFreshStart();
-        return new GodhaArchiveResetOutcome(
-            Succeeded: true,
-            ArchiveDirectoryPath: archiveResult.ArchiveDirectoryPath,
-            ReceiptPath: archiveResult.ReceiptPath,
-            ArchivedRelativeFiles: archiveResult.ArchivedRelativeFiles);
-    }
 
     public static GodhaDiscoveredBackupCandidate? DiscoverLatestRecoveryBackup(
         string profileDirectory,
@@ -422,34 +379,24 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         }
         catch (GodhaVaultMigrationException mex)
         {
-            var discovered = mex.RecommendedRecoveryReason == InnvtStartupRecoveryReason.DowngradeRequired
+            var isDowngrade = mex.RecommendedRecoveryReason == InnvtStartupRecoveryReason.DowngradeRequired;
+            var discovered = isDowngrade
                 ? null
                 : DiscoverLatestRecoveryBackup(profileDirectory);
-            var archivePreview = Path.Combine(
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory)),
-                ProfileArchiveCoordinator.DefaultArchiveFolderName);
             return new GodhaStartupStorageFailure(
                 Reason: mex.RecommendedRecoveryReason,
                 Diagnostics: $"Database upgrade check ({mex.Report.Outcome}): {mex.Message}",
                 ProfileDirectory: profileDirectory,
-                ArchivePreviewPath: archivePreview,
                 DiscoveredBackup: discovered,
-                CanRetry: true,
-                CanArchiveAndStartFresh: mex.RecommendedRecoveryReason != InnvtStartupRecoveryReason.DowngradeRequired);
+                CanRetry: !isDowngrade);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
         {
             var discovered = DiscoverLatestRecoveryBackup(profileDirectory);
-            var archivePreview = Path.Combine(
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory)),
-                ProfileArchiveCoordinator.DefaultArchiveFolderName);
             return new GodhaStartupStorageFailure(
-                Reason: discovered is not null
-                    ? InnvtStartupRecoveryReason.ProfileCorruptOrLocked
-                    : InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
                 Diagnostics: $"Startup storage check failed ({ex.GetType().Name}): {ex.Message}",
                 ProfileDirectory: profileDirectory,
-                ArchivePreviewPath: archivePreview,
                 DiscoveredBackup: discovered);
         }
     }
