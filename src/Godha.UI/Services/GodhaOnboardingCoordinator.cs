@@ -412,6 +412,17 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         return Array.AsReadOnly(mapped);
     }
 
+    public static IReadOnlyList<InnvtTermsHighlight> BuildTermsHighlights()
+    {
+        var items = GodhaOnboardingContentCatalog.ContractTermsHighlights;
+        var mapped = new InnvtTermsHighlight[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            mapped[i] = new InnvtTermsHighlight(items[i].IconGlyph, items[i].Title, items[i].Summary);
+        }
+        return Array.AsReadOnly(mapped);
+    }
+
     public InnvtWhatsNewRelease BuildCurrentWhatsNewRelease()
     {
         var contract = GodhaOnboardingContentCatalog.GetContractWhatsNewRelease(_currentAppVersion);

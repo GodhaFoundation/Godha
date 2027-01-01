@@ -63,6 +63,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isWhatsNewOverlayVisible;
     [ObservableProperty] private bool _isBackupSettingsOverlayVisible;
     [ObservableProperty] private bool _isTermsSettingsOverlayVisible;
+    [ObservableProperty] private bool _isSettingsFullTermsOpen;
     [ObservableProperty] private InnvtStartupRecoveryReason _startupRecoveryReason = InnvtStartupRecoveryReason.ProfileCorruptOrLocked;
     [ObservableProperty] private string? _startupRecoveryTitle;
     [ObservableProperty] private string? _startupRecoverySummary;
@@ -79,7 +80,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _selectedQuickStartFocus = "home";
     [ObservableProperty] private string _backupDestinationSummary = string.Empty;
     [ObservableProperty] private string _lastPqcBackupStatus =
-        "CNSA 2.0 encrypted backups (ML-KEM-1024 + AES-256-GCM + ML-DSA-87) ready offline — run anytime from Settings.";
+        "CNSA 2.0 encrypted backups (ML-KEM-1024 + AES-256-GCM + ML-DSA-87) ready locally — run anytime from Settings.";
     [ObservableProperty] private string _termsAcceptanceSummary = string.Empty;
 
     [ObservableProperty] private string _activeNavId = "home";
@@ -156,6 +157,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public ObservableCollection<SportLanguageDescriptor> AvailableLanguages { get; } = [];
 
     public IReadOnlyList<InnvtOnboardingStoryItem> OnboardingStoryItems { get; }
+    public IReadOnlyList<InnvtTermsHighlight> OnboardingTermsHighlights { get; }
     public InnvtWhatsNewRelease CurrentWhatsNewRelease { get; }
     public IReadOnlyList<InnvtDetectedBackupLocation> DetectedBackupLocations { get; }
     public GodhaBackupRunOutcome? LastBackupOutcome { get; private set; }
@@ -166,6 +168,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public string OnboardingSubtitle => GodhaOnboardingContentCatalog.WelcomeSubtitle;
     public string OnboardingTermsSummary => GodhaOnboardingContentCatalog.TermsSummary;
     public string OnboardingFullAgreementText => GodhaOnboardingContentCatalog.FullAgreementText;
+    public string OnboardingFullTermsUrl => GodhaOnboardingContentCatalog.FullTermsUrl;
     public string CurrentAppVersion => _onboardingCoordinator.CurrentAppVersion;
     public InnvtOnboardingState OnboardingState => _onboardingCoordinator.CurrentState;
     public bool IsStartupRecoveryVisible => ActiveStartupStage == InnvtStartupStage.StartupRecovery;
@@ -212,6 +215,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectoryForRecovery));
 
         OnboardingStoryItems = GodhaOnboardingCoordinator.BuildStoryItems();
+        OnboardingTermsHighlights = GodhaOnboardingCoordinator.BuildTermsHighlights();
         CurrentWhatsNewRelease = _onboardingCoordinator.BuildCurrentWhatsNewRelease();
         DetectedBackupLocations = _onboardingCoordinator.DetectBackupLocations();
 
@@ -594,11 +598,22 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         IsBackupSettingsOverlayVisible = false;
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
+        IsSettingsFullTermsOpen = false;
         IsTermsSettingsOverlayVisible = true;
     }
 
     [RelayCommand]
-    private void CloseTermsSettingsOverlay() => IsTermsSettingsOverlayVisible = false;
+    private void CloseTermsSettingsOverlay()
+    {
+        IsSettingsFullTermsOpen = false;
+        IsTermsSettingsOverlayVisible = false;
+    }
+
+    [RelayCommand]
+    private void OpenSettingsFullTerms() => IsSettingsFullTermsOpen = true;
+
+    [RelayCommand]
+    private void CloseSettingsFullTerms() => IsSettingsFullTermsOpen = false;
 
     [RelayCommand]
     private void PickSuggestedCustomBackupFolder()
@@ -760,6 +775,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
         IsBackupSettingsOverlayVisible = false;
+        IsSettingsFullTermsOpen = false;
         IsTermsSettingsOverlayVisible = false;
     }
 
@@ -1067,7 +1083,7 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         var brief = await _memKernel.BuildCoachingBriefAsync(q, tokenBudget: 800, _lifetimeCts.Token);
         var reply =
             $"MemKernel Brief ({brief.UserRules.Length} [U] · {brief.ToolFacts.Length} [T] · {brief.AssistantNotes.Length} [A]):\n" +
-            $"For \"{q}\" — ACWR sits at {ActiveAcwr.AcwrDisplay} ({ActiveAcwr.ZoneLabel}). Add a 90s breath reset between Series 4 and Series 5; official scores [T] remain immutable. (100% offline)";
+            $"For \"{q}\" — ACWR sits at {ActiveAcwr.AcwrDisplay} ({ActiveAcwr.ZoneLabel}). Add a 90s breath reset between Series 4 and Series 5; official scores [T] remain immutable. (on-device coaching)";
 
         var (passed, _) = TrainingCentreAndPerformanceService.AuditCoachingText(reply);
         AskAvaResponse = passed

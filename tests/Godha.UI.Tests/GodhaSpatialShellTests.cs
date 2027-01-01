@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -149,7 +150,7 @@ public sealed class GodhaSpatialShellTests
             app.Initialize();
             Assert.Equal("Godha", app.Name);
             Assert.Equal(3, app.Resources.MergedDictionaries.Count);
-            Assert.Equal(4, app.Styles.Count);
+            Assert.Equal(5, app.Styles.Count);
 
             var uiApp = new GodhaApp();
             Assert.Equal("Godha", uiApp.Name);
@@ -352,7 +353,7 @@ public sealed class GodhaSpatialShellTests
                 Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.OneDrive && l.IsDetected);
                 Assert.Contains(vm1.DetectedBackupLocations, l => l.Provider == InnvtBackupProvider.InnvtOneFuture && l.IsComingSoon);
 
-                var view1 = new MainShellView { DataContext = vm1 };
+                var view1 = new MainShellView(isReducedMotion: true) { DataContext = vm1 };
                 Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, view1.StartupGateHostControl.ActiveStage);
                 Assert.True(view1.OnboardingFlowHost.IsVisible);
                 Assert.False(vm1.IsWorkspaceVisible);
@@ -433,7 +434,7 @@ public sealed class GodhaSpatialShellTests
                 Assert.False(vm3.IsFirstRunOnboardingVisible);
                 Assert.True(vm3.IsWhatsNewOverlayVisible);
 
-                var view3 = new MainShellView { DataContext = vm3 };
+                var view3 = new MainShellView(isReducedMotion: true) { DataContext = vm3 };
                 using (var whatsNewBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                     view3, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "11-desktop-wave33-whats-new-2x.png")))
                 {
@@ -858,6 +859,293 @@ public sealed class GodhaSpatialShellTests
                 Assert.Contains("data is safe", frTitle.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain(frHost.GetVisualDescendants().OfType<Button>(), b =>
                     string.Equals(b.Name, "PART_ArchiveButton", StringComparison.Ordinal));
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static void AssertNotFluentBlue(IBrush? brush)
+    {
+        if (brush is ISolidColorBrush solid)
+        {
+            var c = solid.Color;
+            var isFluentBlue = c.A > 180 && c.R < 50 && c.B > 170;
+            Assert.False(isFluentBlue, $"Unexpected Avalonia Fluent checked blue #{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}");
+        }
+    }
+
+    private static void AssertValidDragStrip(Border dragStrip, string ownerLabel)
+    {
+        Assert.True(dragStrip.IsHitTestVisible, $"{ownerLabel} PART_WindowDragStrip must be hit-test visible.");
+        Assert.True(dragStrip.Height >= 44d, $"{ownerLabel} PART_WindowDragStrip height must be >= 44px.");
+        Assert.Equal(Brushes.Transparent, dragStrip.Background);
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.True(dragStrip.Margin.Left >= 78d, $"{ownerLabel} PART_WindowDragStrip must clear 78px macOS traffic lights.");
+        }
+    }
+
+    [Fact]
+    public void Wave37_Draggable_Overlay_Chrome_Calm_Terms_Accordion_ZeroFluentBlue_And_FullTermsSheet_Pass_And_Render_2x()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave37-ui-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var backupRoot = Path.Combine(tempRoot, "backups");
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            HeadlessAvaloniaHarness.RunOnUiThread(() =>
+            {
+                var outDir = ResolveArtifactsParityDir();
+
+                foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+                {
+                    var store = new InMemoryGodhaOnboardingStateStore(InnvtOnboardingState.Empty);
+                    using var vm = new GodhaShellViewModel(
+                        onboardingStateStore: store,
+                        backupLocationResolver: null,
+                        currentAppVersion: "0.1.0",
+                        localBackupFallbackRoot: backupRoot,
+                        persistBackupsToDisk: false);
+
+                    Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
+
+                    // Headless Test Tip: set IsReducedMotion at construction time BEFORE first Show()/layout.
+                    var view = new MainShellView(isReducedMotion: true) { DataContext = vm };
+
+                    if (Application.Current is not null)
+                        Application.Current.RequestedThemeVariant = theme;
+
+                    var window = new Window
+                    {
+                        Width = 1280,
+                        Height = 800,
+                        RequestedThemeVariant = theme,
+                        Content = view,
+                    };
+
+                    try
+                    {
+                        window.Show();
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        Dispatcher.UIThread.RunJobs();
+
+                        // 1. Draggable 44px PART_WindowDragStrip present on StartupGateHost & OnboardingHost
+                        var gateStrip = view.StartupGateHostControl.GetVisualDescendants()
+                            .OfType<Border>()
+                            .First(b => b.Name == "PART_WindowDragStrip");
+                        AssertValidDragStrip(gateStrip, "StartupGateHost");
+
+                        var onboardingStrip = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<Border>()
+                            .First(b => b.Name == "PART_WindowDragStrip");
+                        AssertValidDragStrip(onboardingStrip, "OnboardingFlowHost");
+
+                        // 2. Google-style calm Terms & Privacy accordion expands without Fluent #0078D4 blue
+                        var toggle = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<ToggleButton>()
+                            .First(t => t.Name == "PART_AgreementToggle");
+                        var body = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<Border>()
+                            .First(b => b.Name == "PART_AgreementBody");
+                        var fullTermsOverlay = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<Grid>()
+                            .First(g => g.Name == "PART_FullTermsOverlay");
+
+                        Assert.False(body.IsVisible);
+                        Assert.False(fullTermsOverlay.IsVisible);
+
+                        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        Assert.True(toggle.IsChecked);
+                        Assert.True(body.IsVisible);
+
+                        var toggleBorder = toggle.GetVisualDescendants()
+                            .OfType<Border>()
+                            .FirstOrDefault(b => b.Name == "PART_DisclosureToggleBorder");
+                        Assert.NotNull(toggleBorder);
+                        AssertNotFluentBlue(toggle.Background);
+                        AssertNotFluentBlue(toggleBorder!.Background);
+
+                        // All 4 structured plain-English InnvtTermsHighlight rows + rotated chevron rendered
+                        for (var i = 0; i < 4; i++)
+                        {
+                            Assert.NotNull(view.OnboardingFlowHost.GetVisualDescendants()
+                                .OfType<Grid>()
+                                .FirstOrDefault(g => g.Name == $"PART_TermsHighlight_{i}"));
+                        }
+
+                        var chevron = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<IconView>()
+                            .First(i => i.Name == "PART_AgreementChevron");
+                        var rot = Assert.IsType<RotateTransform>(chevron.RenderTransform);
+                        Assert.Equal(180d, rot.Angle);
+
+                        // 3. PART_ReadFullTermsButton -> frosted scrollable PART_FullTermsSheet with godha.innvt.in URL
+                        var readMoreBtn = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<Button>()
+                            .First(b => b.Name == "PART_ReadFullTermsButton");
+                        readMoreBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        Assert.True(view.OnboardingFlowHost.IsFullTermsOpen);
+                        Assert.True(fullTermsOverlay.IsVisible);
+
+                        var openUrlBtn = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<Button>()
+                            .First(b => b.Name == "PART_OpenFullTermsUrlButton");
+                        Assert.True(openUrlBtn.IsVisible);
+
+                        var docText = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<TextBlock>()
+                            .First(t => t.Name == "PART_FullTermsDocumentText");
+                        Assert.Contains("https://godha.innvt.in/legal/terms", docText.Text ?? string.Empty, StringComparison.Ordinal);
+                        Assert.Contains("Godha Connect", docText.Text ?? string.Empty, StringComparison.Ordinal);
+                        Assert.DoesNotContain("Pre-Release Template", docText.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+                        var closeBtn = view.OnboardingFlowHost.GetVisualDescendants()
+                            .OfType<Button>()
+                            .First(b => b.Name == "PART_CloseFullTermsButton");
+                        closeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        Assert.False(view.OnboardingFlowHost.IsFullTermsOpen);
+                        Assert.False(fullTermsOverlay.IsVisible);
+
+                        // 4. Verify What's New, Recovery, TermsSettings, and BackupSettings overlays expose PART_WindowDragStrip
+                        vm.CompleteOnboardingCommand.Execute(new InnvtOnboardingCompletionArgs(
+                            InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, TermsAccepted: true));
+                        vm.ReopenWhatsNewCommand.Execute(null);
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        var whatsNewStrip = view.WhatsNewDialogOverlay.GetVisualDescendants()
+                            .OfType<Border>()
+                            .First(b => b.Name == "PART_WindowDragStrip");
+                        AssertValidDragStrip(whatsNewStrip, "WhatsNewDialog");
+                        vm.DismissWhatsNewCommand.Execute(null);
+
+                        vm.OpenTermsSettingsCommand.Execute(null);
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        var termsOverlayStrip = view.TermsSettingsOverlayHost.GetVisualDescendants()
+                            .OfType<Border>()
+                            .First(b => b.Name == "PART_WindowDragStrip");
+                        AssertValidDragStrip(termsOverlayStrip, "TermsSettingsOverlay");
+
+                        var settingsReadFullBtn = view.SettingsTermsCardControl.GetVisualDescendants()
+                            .OfType<Button>()
+                            .First(b => b.Name == "PART_ReadFullTermsButton");
+                        settingsReadFullBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        Assert.True(vm.IsSettingsFullTermsOpen);
+                        vm.CloseSettingsFullTermsCommand.Execute(null);
+                        Assert.False(vm.IsSettingsFullTermsOpen);
+                        vm.CloseTermsSettingsOverlayCommand.Execute(null);
+
+                        vm.OpenBackupSettingsCommand.Execute(null);
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        var backupOverlayStrip = view.BackupSettingsOverlayHost.GetVisualDescendants()
+                            .OfType<Border>()
+                            .First(b => b.Name == "PART_WindowDragStrip");
+                        AssertValidDragStrip(backupOverlayStrip, "BackupSettingsOverlay");
+                        vm.CloseBackupSettingsOverlayCommand.Execute(null);
+                    }
+                    finally
+                    {
+                        window.Content = null;
+                        window.Close();
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                }
+
+                // 5. Verify StartupRecoveryHost PART_WindowDragStrip & calm technical details toggle (zero Fluent blue)
+                var completedStore = InMemoryGodhaOnboardingStateStore.CreateCompleted();
+                using var recoveryVm = new GodhaShellViewModel(
+                    onboardingStateStore: completedStore,
+                    backupLocationResolver: null,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: backupRoot,
+                    persistBackupsToDisk: false,
+                    startupHealthCheck: () => new GodhaStartupStorageFailure(
+                        Reason: InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                        Diagnostics: "Simulated locked storage check for Wave 37 drag-strip test",
+                        ProfileDirectory: stateDir),
+                    profileDirectoryForRecovery: stateDir);
+                var recoveryView = new MainShellView(isReducedMotion: true) { DataContext = recoveryVm };
+                var recWindow = new Window { Width = 1280, Height = 800, RequestedThemeVariant = ThemeVariant.Dark, Content = recoveryView };
+                try
+                {
+                    recWindow.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    recWindow.UpdateLayout();
+                    var recStrip = recoveryView.StartupRecoveryHostControl.GetVisualDescendants()
+                        .OfType<Border>()
+                        .First(b => b.Name == "PART_WindowDragStrip");
+                    AssertValidDragStrip(recStrip, "StartupRecoveryHost");
+
+                    var techToggle = recoveryView.StartupRecoveryHostControl.GetVisualDescendants()
+                        .OfType<ToggleButton>()
+                        .First(t => t.Name == "PART_TechnicalDetailsToggle");
+                    techToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    var techBorder = techToggle.GetVisualDescendants()
+                        .OfType<Border>()
+                        .FirstOrDefault(b => b.Name == "PART_DisclosureToggleBorder");
+                    Assert.NotNull(techBorder);
+                    AssertNotFluentBlue(techBorder!.Background);
+                }
+                finally
+                {
+                    recWindow.Content = null;
+                    recWindow.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                // 6. Render Retina 2x Wave 37 visual parity PNGs (Dark & Light expanded Terms + Full Terms modal sheet)
+                var renderStore = new InMemoryGodhaOnboardingStateStore(InnvtOnboardingState.Empty);
+                using var renderVm = new GodhaShellViewModel(renderStore, null, "0.1.0", backupRoot, persistBackupsToDisk: false);
+                var renderView = new MainShellView(isReducedMotion: true) { DataContext = renderVm };
+                var welcomeStep = renderView.OnboardingFlowHost.GetLogicalDescendants()
+                    .OfType<InnvtVisualWelcomeStep>()
+                    .FirstOrDefault();
+                if (welcomeStep is not null)
+                    welcomeStep.IsAgreementExpanded = true;
+
+                using (var darkTermsBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    renderView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "20-desktop-wave37-onboarding-terms-expanded-dark-2x.png")))
+                {
+                    Assert.Equal(2560, darkTermsBmp.Width);
+                    AssertNonBlankVisual(darkTermsBmp, "Wave 37 Desktop Dark Onboarding Terms Expanded");
+                }
+
+                using (var lightTermsBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    renderView, 1280, 800, ThemeVariant.Light, Path.Combine(outDir, "21-desktop-wave37-onboarding-terms-expanded-light-2x.png")))
+                {
+                    Assert.Equal(2560, lightTermsBmp.Width);
+                    AssertNonBlankVisual(lightTermsBmp, "Wave 37 Desktop Light Onboarding Terms Expanded");
+                }
+
+                renderView.OnboardingFlowHost.IsFullTermsOpen = true;
+                using (var modalBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    renderView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "22-desktop-wave37-full-terms-modal-dark-2x.png")))
+                {
+                    Assert.Equal(2560, modalBmp.Width);
+                    AssertNonBlankVisual(modalBmp, "Wave 37 Desktop Dark Full Terms Modal Sheet");
+                }
             });
         }
         finally

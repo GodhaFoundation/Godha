@@ -39,7 +39,7 @@
                           SettingsCommand="{Binding OpenSettingsCommand}"
                           IsSettingsActive="{Binding IsSettingsActive, Mode=OneWay}"
                           WorkspaceName="Kozhikode Centre"
-                          WorkspaceStatus="SQLCipher · Offline"
+                          WorkspaceStatus="Local-First · Encrypted"
                           WorkspaceInitials="RD"
                           WorkspaceCommand="{Binding OpenTrainingCentreCommand}"
                           IsSolid="{Binding IsSolidGlass}"
@@ -49,7 +49,7 @@
       <fw:InnvtSpatialShell.TopActions>
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Border Classes="godha-chip-verified" VerticalAlignment="Center" Padding="10,5" IsVisible="{Binding !IsCompactViewport}">
-            <TextBlock Text="100% OFFLINE · SHA-256" FontSize="10.5" FontWeight="SemiBold"
+            <TextBlock Text="LOCAL-FIRST · SHA-256" FontSize="10.5" FontWeight="SemiBold"
                        VerticalAlignment="Center"
                        Foreground="{DynamicResource GodhaVerifiedBrush}" />
           </Border>
@@ -187,7 +187,7 @@
                                      QuitCommand="{Binding QuitFromStartupRecoveryCommand}" />
       </fwo:InnvtStartupGateOverlayHost.StartupRecoveryContent>
 
-      <!-- Wave 33 Shared Visual-First Championship Onboarding & WhatsApp-Style Backup Choice Host -->
+      <!-- Wave 37 Shared Visual-First Championship Onboarding, Google-Style Terms Sheet & WhatsApp-Style Backup Host -->
       <fwo:InnvtStartupGateOverlayHost.OnboardingContent>
         <fw:InnvtOnboardingFlowHost x:Name="OnboardingHost"
                                     AppDisplayName="Godha"
@@ -195,7 +195,10 @@
                                     Subtitle="{Binding OnboardingSubtitle}"
                                     StoryItems="{Binding OnboardingStoryItems}"
                                     TermsSummary="{Binding OnboardingTermsSummary}"
+                                    TermsHighlights="{Binding OnboardingTermsHighlights}"
                                     FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                    FullTermsBody="{Binding OnboardingFullAgreementText}"
+                                    FullTermsUrl="{Binding OnboardingFullTermsUrl}"
                                     DetectedLocations="{Binding DetectedBackupLocations}"
                                     SelectedBackupProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
                                     BackupCustomPath="{Binding BackupCustomPath, Mode=TwoWay}"
@@ -208,7 +211,7 @@
                                     BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}" />
       </fwo:InnvtStartupGateOverlayHost.OnboardingContent>
 
-      <!-- Wave 33 Version-Gated "What's New" Overlay (Once per version bump, or re-opened from Settings) -->
+      <!-- Wave 37 Version-Gated "What's New" Draggable Overlay (Once per version bump, or re-opened from Settings) -->
       <fwo:InnvtStartupGateOverlayHost.WhatsNewContent>
         <fw:InnvtWhatsNewDialog x:Name="WhatsNewOverlay"
                                 AppDisplayName="Godha"
@@ -218,82 +221,162 @@
       </fwo:InnvtStartupGateOverlayHost.WhatsNewContent>
     </fwo:InnvtStartupGateOverlayHost>
 
-    <!-- Settings Re-Entry Overlay: Change Backup Destination & Run CNSA 2.0 Backup Anytime -->
-    <Border x:Name="BackupSettingsOverlay"
-            IsVisible="{Binding IsBackupSettingsOverlayVisible}"
-            Background="{DynamicResource InnvtOverlayBrush}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <Border Classes="godha-popover"
-                MaxWidth="660"
-                HorizontalAlignment="Stretch"
-                VerticalAlignment="Center"
-                Margin="16"
-                Padding="20">
-          <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="2">
-                <TextBlock Text="CNSA 2.0 ENCRYPTED BACKUP DESTINATION" FontSize="10.5" FontWeight="Bold"
-                           Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
-                <TextBlock Text="Manage Backup Destination &amp; Schedule" FontSize="17" FontWeight="SemiBold" />
-              </StackPanel>
-              <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
-                      Command="{Binding CloseBackupSettingsOverlayCommand}"
-                      AutomationProperties.Name="Close Backup Destination Settings"
-                      MinWidth="28" MinHeight="28" />
-            </Grid>
-            <fw:InnvtBackupPreferenceStep x:Name="SettingsBackupPreferenceStep"
-                                          DetectedLocations="{Binding DetectedBackupLocations}"
-                                          SelectedProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
-                                          CustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
-                                          SelectedCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
-                                          ShowBackButton="False"
-                                          ContinueButtonText="Save &amp; Run CNSA 2.0 Backup"
-                                          SetupLaterButtonText="Keep on This Device"
-                                          BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}"
-                                          ContinueCommand="{Binding SaveBackupPreferenceAndRunPqcBackupCommand}"
-                                          SetupLaterCommand="{Binding ResetBackupToLocalOnlyCommand}" />
-          </StackPanel>
-        </Border>
+    <!-- Settings Re-Entry Overlay: Draggable CNSA 2.0 Backup Destination & Schedule -->
+    <Grid x:Name="BackupSettingsOverlay"
+          IsVisible="{Binding IsBackupSettingsOverlayVisible}">
+      <Border x:Name="BackupSettingsBackdrop"
+              Background="{DynamicResource InnvtOverlayBrush}"
+              ZIndex="0" />
+      <ScrollViewer x:Name="BackupSettingsScroller"
+                    ZIndex="2"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+        <Grid Margin="16,48,16,20">
+          <Border Classes="godha-popover"
+                  MaxWidth="660"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Center"
+                  Padding="20">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="CNSA 2.0 ENCRYPTED BACKUP DESTINATION" FontSize="10.5" FontWeight="Bold"
+                             Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                  <TextBlock Text="Manage Backup Destination &amp; Schedule" FontSize="17" FontWeight="SemiBold" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                        Command="{Binding CloseBackupSettingsOverlayCommand}"
+                        AutomationProperties.Name="Close Backup Destination Settings"
+                        MinWidth="28" MinHeight="28" />
+              </Grid>
+              <fw:InnvtBackupPreferenceStep x:Name="SettingsBackupPreferenceStep"
+                                            DetectedLocations="{Binding DetectedBackupLocations}"
+                                            SelectedProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
+                                            CustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                            SelectedCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
+                                            ShowBackButton="False"
+                                            ContinueButtonText="Save &amp; Run CNSA 2.0 Backup"
+                                            SetupLaterButtonText="Keep on This Device"
+                                            BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}"
+                                            ContinueCommand="{Binding SaveBackupPreferenceAndRunPqcBackupCommand}"
+                                            SetupLaterCommand="{Binding ResetBackupToLocalOnlyCommand}" />
+            </StackPanel>
+          </Border>
+        </Grid>
       </ScrollViewer>
-    </Border>
+    </Grid>
 
-    <!-- Settings Re-Entry Overlay: Review Terms, Athlete Data & Fair-Play Privacy Anytime -->
-    <Border x:Name="TermsSettingsOverlay"
-            IsVisible="{Binding IsTermsSettingsOverlayVisible}"
-            Background="{DynamicResource InnvtOverlayBrush}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <Border Classes="godha-popover"
-                MaxWidth="620"
-                HorizontalAlignment="Stretch"
-                VerticalAlignment="Center"
-                Margin="16"
-                Padding="20">
-          <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="2">
-                <TextBlock Text="TERMS, ATHLETE DATA &amp; FAIR-PLAY PRIVACY" FontSize="10.5" FontWeight="Bold"
-                           Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
-                <TextBlock Text="Godha User Agreement &amp; DPDP Minor Safeguards" FontSize="17" FontWeight="SemiBold" />
-              </StackPanel>
-              <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
-                      Command="{Binding CloseTermsSettingsOverlayCommand}"
-                      AutomationProperties.Name="Close Terms and Fair-Play Privacy Dialog"
-                      MinWidth="28" MinHeight="28" />
-            </Grid>
-            <fw:InnvtExpandableAgreementCard x:Name="SettingsTermsCard"
-                                             SummaryText="{Binding OnboardingTermsSummary}"
-                                             FullAgreementText="{Binding OnboardingFullAgreementText}"
-                                             IsExpanded="True" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBlock Text="{Binding TermsAcceptanceSummary}" FontSize="11" Opacity="0.78"
-                         VerticalAlignment="Center" TextWrapping="Wrap" />
-              <Button Grid.Column="1" Classes="primary compact" Content="Done"
-                      Command="{Binding CloseTermsSettingsOverlayCommand}"
-                      AutomationProperties.Name="Done Reviewing Terms and Privacy" />
-            </Grid>
-          </StackPanel>
-        </Border>
+    <!-- Settings Re-Entry Overlay: Draggable Google-Style Terms, Athlete Data & Fair-Play Privacy -->
+    <Grid x:Name="TermsSettingsOverlay"
+          IsVisible="{Binding IsTermsSettingsOverlayVisible}">
+      <Border x:Name="TermsSettingsBackdrop"
+              Background="{DynamicResource InnvtOverlayBrush}"
+              ZIndex="0" />
+      <ScrollViewer x:Name="TermsSettingsScroller"
+                    ZIndex="2"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+        <Grid Margin="16,48,16,20">
+          <Border Classes="godha-popover"
+                  MaxWidth="640"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Center"
+                  Padding="20">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="TERMS, ATHLETE DATA &amp; FAIR-PLAY PRIVACY" FontSize="10.5" FontWeight="Bold"
+                             Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
+                  <TextBlock Text="Godha User Agreement &amp; DPDP Minor Safeguards" FontSize="17" FontWeight="SemiBold" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                        Command="{Binding CloseTermsSettingsOverlayCommand}"
+                        AutomationProperties.Name="Close Terms and Fair-Play Privacy Dialog"
+                        MinWidth="28" MinHeight="28" />
+              </Grid>
+              <fw:InnvtExpandableAgreementCard x:Name="SettingsTermsCard"
+                                               SummaryText="{Binding OnboardingTermsSummary}"
+                                               TermsHighlights="{Binding OnboardingTermsHighlights}"
+                                               FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                               FullTermsBody="{Binding OnboardingFullAgreementText}"
+                                               FullTermsUrl="{Binding OnboardingFullTermsUrl}"
+                                               ReadFullTermsCommand="{Binding OpenSettingsFullTermsCommand}"
+                                               IsExpanded="True" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{Binding TermsAcceptanceSummary}" FontSize="11" Opacity="0.78"
+                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button Grid.Column="1" Classes="primary compact" Content="Done"
+                        Command="{Binding CloseTermsSettingsOverlayCommand}"
+                        AutomationProperties.Name="Done Reviewing Terms and Privacy" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </Grid>
       </ScrollViewer>
-    </Border>
+
+      <!-- Frosted Full Legal Document Modal Sheet (Settings Re-Entry) -->
+      <Grid x:Name="SettingsFullTermsOverlay"
+            IsVisible="{Binding IsSettingsFullTermsOpen}"
+            ZIndex="20">
+        <Border x:Name="SettingsFullTermsScrim"
+                Background="{DynamicResource InnvtOverlayBrush}" />
+        <fw:GlassSurface x:Name="SettingsFullTermsSheet"
+                         IsElevated="True"
+                         IsSolid="{Binding IsSolidGlass}"
+                         MaxWidth="620"
+                         MaxHeight="620"
+                         Margin="20,48,20,20"
+                         CornerRadius="20"
+                         BorderThickness="1"
+                         HorizontalAlignment="Stretch"
+                         VerticalAlignment="Center">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <Border Grid.Row="0" Padding="20,14" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource InnvtHairlineBrush}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="Terms, User Agreement &amp; Privacy" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                  <Button x:Name="SettingsOpenFullTermsUrlButton"
+                          Classes="subtle"
+                          Content="Open in Browser"
+                          MinHeight="36"
+                          Padding="12,6"
+                          AutomationProperties.Name="Open Full Godha Terms in Browser" />
+                  <Button x:Name="SettingsCloseFullTermsButton"
+                          Classes="subtle"
+                          Content="Close"
+                          MinHeight="36"
+                          Padding="14,6"
+                          Command="{Binding CloseSettingsFullTermsCommand}"
+                          AutomationProperties.Name="Close Full Legal Document" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <ScrollViewer Grid.Row="1"
+                          MaxHeight="430"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+              <Border Padding="20,16">
+                <TextBlock x:Name="SettingsFullTermsDocumentText"
+                           Text="{Binding OnboardingFullAgreementText}"
+                           FontSize="13.5"
+                           LineHeight="22"
+                           Foreground="{DynamicResource InnvtSecondaryTextBrush}"
+                           TextWrapping="Wrap" />
+              </Border>
+            </ScrollViewer>
+            <Border Grid.Row="2" Padding="20,12" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource InnvtHairlineBrush}">
+              <Button x:Name="SettingsDoneFullTermsButton"
+                      Classes="primary"
+                      Content="Done"
+                      MinHeight="38"
+                      Padding="20,8"
+                      HorizontalAlignment="Right"
+                      Command="{Binding CloseSettingsFullTermsCommand}"
+                      AutomationProperties.Name="Done Reading Full Terms and Privacy" />
+            </Border>
+          </Grid>
+        </fw:GlassSurface>
+      </Grid>
+    </Grid>
   </Grid>
 </UserControl>

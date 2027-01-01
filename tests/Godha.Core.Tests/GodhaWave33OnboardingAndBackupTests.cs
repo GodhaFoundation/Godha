@@ -133,11 +133,20 @@ public sealed class GodhaWave33OnboardingAndBackupTests
             var reloadedAfterWhatsNew = GodhaOssOnboardingAdapter.CreateFileBacked(tempDir);
             Assert.Equal(InnvtContractStartupRoute.WorkspaceReady, reloadedAfterWhatsNew.EvaluateStartupRoute("0.2.0", hasWhatsNewContent: true));
 
-            // 5. Catalog copy & OSS location detector sanity
+            // 5. Catalog copy, Wave 37 structured Terms highlights & OSS location detector sanity
             Assert.Equal(3, GodhaOnboardingContentCatalog.ContractStoryItems.Count);
+            Assert.Equal(4, GodhaOnboardingContentCatalog.ContractTermsHighlights.Count);
+            Assert.Equal("https://godha.innvt.in/legal/terms", GodhaOnboardingContentCatalog.FullTermsUrl);
+            Assert.Equal(GodhaOnboardingContentCatalog.FullTermsUrl, GodhaOnboardingContentCatalog.ContractTermsSummaryOptions.FullTermsUrl);
             var whatsNew = GodhaOnboardingContentCatalog.GetContractWhatsNewRelease("0.1.0");
             Assert.Equal(3, whatsNew.Highlights.Count);
             Assert.Contains("DPDP Act 2023", GodhaOnboardingContentCatalog.FullAgreementText, StringComparison.Ordinal);
+            Assert.Contains("Godha Connect", GodhaOnboardingContentCatalog.FullAgreementText, StringComparison.Ordinal);
+            Assert.Contains("Innvt One", GodhaOnboardingContentCatalog.FullAgreementText, StringComparison.Ordinal);
+            Assert.Contains("https://godha.innvt.in/legal/terms", GodhaOnboardingContentCatalog.FullAgreementText, StringComparison.Ordinal);
+            Assert.DoesNotContain("Pre-Release Template", GodhaOnboardingContentCatalog.FullAgreementText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Private & Offline", GodhaOnboardingContentCatalog.WelcomeSubtitle, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Ankathattu", GodhaOnboardingContentCatalog.FullAgreementText, StringComparison.OrdinalIgnoreCase);
 
             var detected = GodhaOssOnboardingAdapter.DetectAvailableLocations(tempDir);
             Assert.Equal(5, detected.Count);

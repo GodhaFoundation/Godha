@@ -484,4 +484,68 @@ public sealed class ArchitectureGuardTests
 
         Assert.Empty(violations);
     }
+
+    [Fact]
+    public void Wave37_Draggable_Overlay_Chrome_Calm_Terms_Sheet_And_Honest_LocalFirst_Copy_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var appAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "App.axaml"));
+        var appCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "App.axaml.cs"));
+        var mainWindowAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Desktop", "MainWindow.axaml"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml"));
+        var mainShellCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml.cs"));
+        var catalogCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaOnboardingContentCatalog.cs"));
+
+        // 1. DisclosureAndNotice.axaml loaded in both XAML and shared theme bootstrap
+        Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml", appCs, StringComparison.Ordinal);
+
+        // 2. MainWindow has zero outer ScrollViewer or MaxWidth drag traps
+        Assert.DoesNotContain("ScrollViewer", mainWindowAxaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("MaxWidth", mainWindowAxaml, StringComparison.Ordinal);
+        Assert.Contains("<views:MainShellView", mainWindowAxaml, StringComparison.Ordinal);
+
+        // 3. Draggable overlay window chrome & Google-style Terms sheet wired across Onboarding & Settings
+        Assert.Contains("TermsHighlights=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("FullTermsBody=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("FullTermsUrl=", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("SettingsFullTermsSheet", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("PART_WindowDragStrip", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("BeginMoveDrag", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("MacOsTrafficLightLeftInset", mainShellCs, StringComparison.Ordinal);
+
+        // 4. Honest non-contradictory copy, real legal URL under godha.innvt.in, zero placeholders or old brand names
+        Assert.Contains("https://godha.innvt.in/legal/terms", catalogCs, StringComparison.Ordinal);
+        Assert.Contains("Godha Connect", catalogCs, StringComparison.Ordinal);
+        Assert.Contains("Innvt One", catalogCs, StringComparison.Ordinal);
+        Assert.Equal(4, GodhaOnboardingContentCatalog.ContractTermsHighlights.Count);
+        Assert.Equal("https://godha.innvt.in/legal/terms", GodhaOnboardingContentCatalog.FullTermsUrl);
+
+        string[] bannedWave37Copy =
+        [
+            "Pre-Release Template",
+            "Private & Offline",
+            "Private and Offline",
+            "never uses servers",
+            "Ankathattu",
+        ];
+
+        var violations = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is not (".cs" or ".axaml"))
+                continue;
+
+            var rel = Path.GetRelativePath(appRoot, file);
+            var content = File.ReadAllText(file);
+            foreach (var banned in bannedWave37Copy)
+            {
+                if (content.Contains(banned, StringComparison.OrdinalIgnoreCase))
+                    violations.Add($"{rel} contains banned Wave 37 copy token '{banned}'");
+            }
+        }
+
+        Assert.Empty(violations);
+    }
 }

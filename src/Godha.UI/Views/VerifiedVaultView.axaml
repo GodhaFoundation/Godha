@@ -107,7 +107,7 @@
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Spacing="2">
-                <TextBlock Text="WAVE 33 · BACKUPS, WHAT'S NEW &amp; AGREEMENT" FontSize="10.5" FontWeight="Bold"
+                <TextBlock Text="BACKUPS, WHAT'S NEW &amp; PRIVACY" FontSize="10.5" FontWeight="Bold"
                            Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
                 <TextBlock Text="CNSA 2.0 Encrypted Backups &amp; Onboarding Re-Entry" FontSize="14" FontWeight="SemiBold" />
               </StackPanel>

@@ -4,6 +4,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -16,6 +17,8 @@ using Avalonia.VisualTree;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Controls.Onboarding;
+using Innvt.Framework.Avalonia.Presentation;
+using Godha.Core.Services;
 using Godha.UI.Controls;
 using Godha.UI.ViewModels;
 
@@ -23,13 +26,28 @@ namespace Godha.UI.Views;
 
 public partial class MainShellView : UserControl
 {
+    private const double OverlayDragStripHeight = 44d;
     private bool _brandMarkMounted;
 
-    public MainShellView()
+    public MainShellView() : this(isReducedMotion: false)
+    {
+    }
+
+    public MainShellView(bool isReducedMotion)
     {
         InitializeComponent();
+
+        // Wave 37 Headless Test Tip: set IsReducedMotion at construction time before first Show()/layout.
+        if (isReducedMotion)
+        {
+            OnboardingHost.IsReducedMotion = true;
+            WhatsNewOverlay.IsReducedMotion = true;
+            SettingsTermsCard.IsReducedMotion = true;
+        }
+
         AttachGodhaBrandMark();
         ConfigureStartupGateSurfaces();
+        ConfigureDraggableSettingsOverlays();
 
         var drawerAvaMark = InnvtBrandMarks.CreateAvaSereneHoverMonochromeMark(15d);
         drawerAvaMark.Name = "PART_AskAvaDrawerMark";
@@ -70,6 +88,100 @@ public partial class MainShellView : UserControl
     public InnvtOnboardingFlowHost OnboardingFlowHost => OnboardingHost;
     public InnvtWhatsNewDialog WhatsNewDialogOverlay => WhatsNewOverlay;
     public InnvtBackupPreferenceStep SettingsBackupStep => SettingsBackupPreferenceStep;
+    public Grid BackupSettingsOverlayHost => BackupSettingsOverlay;
+    public Grid TermsSettingsOverlayHost => TermsSettingsOverlay;
+    public InnvtExpandableAgreementCard SettingsTermsCardControl => SettingsTermsCard;
+
+    private void ConfigureDraggableSettingsOverlays()
+    {
+        // Expose canonical 44px PART_WindowDragStrip (clearing 78px macOS traffic lights) and
+        // empty-backdrop BeginMoveDrag on Settings Backup & Terms overlays matching Wave 37 chrome.
+        BackupSettingsOverlay.Children.Insert(1, CreateOverlayWindowDragStrip());
+        AttachEmptyBackdropDrag(BackupSettingsBackdrop);
+        AttachEmptyBackdropDrag(BackupSettingsScroller);
+
+        TermsSettingsOverlay.Children.Insert(1, CreateOverlayWindowDragStrip());
+        AttachEmptyBackdropDrag(TermsSettingsBackdrop);
+        AttachEmptyBackdropDrag(TermsSettingsScroller);
+
+        SettingsFullTermsScrim.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(SettingsFullTermsScrim).Properties.IsLeftButtonPressed
+                && DataContext is GodhaShellViewModel vm)
+            {
+                e.Handled = true;
+                vm.CloseSettingsFullTermsCommand.Execute(null);
+            }
+        };
+
+        SettingsOpenFullTermsUrlButton.Click += async (_, _) =>
+        {
+            if (Uri.TryCreate(GodhaOnboardingContentCatalog.FullTermsUrl, UriKind.Absolute, out var uri)
+                && TopLevel.GetTopLevel(this) is { } topLevel)
+            {
+                try
+                {
+                    await topLevel.Launcher.LaunchUriAsync(uri);
+                }
+                catch
+                {
+                    // Host OS launcher failure never throws out of modal UI.
+                }
+            }
+        };
+    }
+
+    private static Border CreateOverlayWindowDragStrip()
+    {
+        var strip = new Border
+        {
+            Name = "PART_WindowDragStrip",
+            Height = OverlayDragStripHeight,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(OperatingSystem.IsMacOS() ? InnvtWindowChrome.MacOsTrafficLightLeftInset : 0d, 0d, 0d, 0d),
+            Background = Brushes.Transparent,
+            IsHitTestVisible = true,
+            ZIndex = 1,
+        };
+        strip.PointerPressed += static (sender, e) =>
+        {
+            if (sender is Visual visual)
+                TryBeginWindowMoveDrag(visual, e);
+        };
+        return strip;
+    }
+
+    private static void AttachEmptyBackdropDrag(Control backdrop)
+    {
+        backdrop.PointerPressed += static (sender, e) =>
+        {
+            if (sender is Visual visual && !IsFromInteractiveDescendant(e.Source as Visual))
+                TryBeginWindowMoveDrag(visual, e);
+        };
+    }
+
+    private static void TryBeginWindowMoveDrag(Visual visual, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(visual).Properties.IsLeftButtonPressed)
+            return;
+
+        if (TopLevel.GetTopLevel(visual) is Window window)
+        {
+            e.Handled = true;
+            window.BeginMoveDrag(e);
+        }
+    }
+
+    private static bool IsFromInteractiveDescendant(Visual? source)
+    {
+        for (var current = source; current is not null; current = current.GetVisualParent())
+        {
+            if (current is Button or ToggleButton or TextBox or ScrollBar or Thumb or CheckBox or RadioButton or ComboBox)
+                return true;
+        }
+        return false;
+    }
 
     private void ConfigureStartupGateSurfaces()
     {
@@ -201,6 +313,13 @@ public partial class MainShellView : UserControl
 
         if (e.Key == Key.Escape)
         {
+            if (vm.IsSettingsFullTermsOpen)
+            {
+                vm.CloseSettingsFullTermsCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
             if (vm.IsWhatsNewOverlayVisible)
             {
                 vm.DismissWhatsNewCommand.Execute(null);

@@ -72,6 +72,10 @@ public sealed class GodhaApp : Application
             });
             app.Styles.Add(new StyleInclude(baseUri)
             {
+                Source = new Uri("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml"),
+            });
+            app.Styles.Add(new StyleInclude(baseUri)
+            {
                 Source = new Uri("avares://Godha.UI/Tokens/GodhaStyles.axaml"),
             });
         }
