@@ -1021,10 +1021,31 @@ public sealed class GodhaSpatialShellTests
                         Assert.False(view.OnboardingFlowHost.IsFullTermsOpen);
                         Assert.False(fullTermsOverlay.IsVisible);
 
+                        // 3b. Wave 37.1: post-Show() live IsReducedMotion toggle (true -> false -> true) MUST NOT throw InvalidOperationException
+                        Assert.True(view.OnboardingFlowHost.IsReducedMotion);
+                        view.OnboardingFlowHost.IsReducedMotion = false;
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        Assert.False(view.OnboardingFlowHost.IsReducedMotion);
+                        AssertNotFluentBlue(toggle.Background);
+
+                        view.OnboardingFlowHost.IsReducedMotion = true;
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        Assert.True(view.OnboardingFlowHost.IsReducedMotion);
+                        AssertNotFluentBlue(toggle.Background);
+
                         // 4. Verify What's New, Recovery, TermsSettings, and BackupSettings overlays expose PART_WindowDragStrip
                         vm.CompleteOnboardingCommand.Execute(new InnvtOnboardingCompletionArgs(
                             InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, TermsAccepted: true));
                         vm.ReopenWhatsNewCommand.Execute(null);
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        view.WhatsNewDialogOverlay.IsReducedMotion = false;
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        view.WhatsNewDialogOverlay.IsReducedMotion = true;
                         Dispatcher.UIThread.RunJobs();
                         window.UpdateLayout();
 
@@ -1035,6 +1056,13 @@ public sealed class GodhaSpatialShellTests
                         vm.DismissWhatsNewCommand.Execute(null);
 
                         vm.OpenTermsSettingsCommand.Execute(null);
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+
+                        view.SettingsTermsCardControl.IsReducedMotion = false;
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        view.SettingsTermsCardControl.IsReducedMotion = true;
                         Dispatcher.UIThread.RunJobs();
                         window.UpdateLayout();
 
