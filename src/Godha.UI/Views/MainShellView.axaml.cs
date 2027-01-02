@@ -26,7 +26,6 @@ namespace Godha.UI.Views;
 
 public partial class MainShellView : UserControl
 {
-    private const double OverlayDragStripHeight = 44d;
     private bool _brandMarkMounted;
 
     public MainShellView() : this(isReducedMotion: false)
@@ -37,12 +36,13 @@ public partial class MainShellView : UserControl
     {
         InitializeComponent();
 
-        // Wave 37 Headless Test Tip: set IsReducedMotion at construction time before first Show()/layout.
+        // Wave 37/38: set IsReducedMotion at construction time before first Show()/layout.
         if (isReducedMotion)
         {
             OnboardingHost.IsReducedMotion = true;
             WhatsNewOverlay.IsReducedMotion = true;
             SettingsTermsCard.IsReducedMotion = true;
+            SettingsBackupDestinationView.IsReducedMotion = true;
         }
 
         AttachGodhaBrandMark();
@@ -87,22 +87,37 @@ public partial class MainShellView : UserControl
     public InnvtSpatialShell Shell => SpatialShell;
     public InnvtOnboardingFlowHost OnboardingFlowHost => OnboardingHost;
     public InnvtWhatsNewDialog WhatsNewDialogOverlay => WhatsNewOverlay;
-    public InnvtBackupPreferenceStep SettingsBackupStep => SettingsBackupPreferenceStep;
+    public InnvtBackupDestinationSettingsView SettingsBackupDestinationHost => SettingsBackupDestinationView;
     public Grid BackupSettingsOverlayHost => BackupSettingsOverlay;
     public Grid TermsSettingsOverlayHost => TermsSettingsOverlay;
     public InnvtExpandableAgreementCard SettingsTermsCardControl => SettingsTermsCard;
 
     private void ConfigureDraggableSettingsOverlays()
     {
-        // Expose canonical 44px PART_WindowDragStrip (clearing 78px macOS traffic lights) and
-        // empty-backdrop BeginMoveDrag on Settings Backup & Terms overlays matching Wave 37 chrome.
-        BackupSettingsOverlay.Children.Insert(1, CreateOverlayWindowDragStrip());
-        AttachEmptyBackdropDrag(BackupSettingsBackdrop);
-        AttachEmptyBackdropDrag(BackupSettingsScroller);
+        // Wave 38.1: reuse public Framework InnvtOverlayDragHelper directly (zero duplicate drag code).
+        var backupDragStrip = InnvtOverlayDragHelper.CreateWindowDragStrip();
+        backupDragStrip.ZIndex = 1;
+        BackupSettingsOverlay.Children.Insert(1, backupDragStrip);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(BackupSettingsBackdrop);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(BackupSettingsScroller);
 
-        TermsSettingsOverlay.Children.Insert(1, CreateOverlayWindowDragStrip());
-        AttachEmptyBackdropDrag(TermsSettingsBackdrop);
-        AttachEmptyBackdropDrag(TermsSettingsScroller);
+        var termsDragStrip = InnvtOverlayDragHelper.CreateWindowDragStrip();
+        termsDragStrip.ZIndex = 1;
+        TermsSettingsOverlay.Children.Insert(1, termsDragStrip);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(TermsSettingsBackdrop);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(TermsSettingsScroller);
+
+        SettingsBackupDestinationView.DestinationChangeRequested += async (_, args) =>
+            await HandleLiveBackupDestinationSwitchAsync(args);
+        SettingsBackupDestinationView.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == InnvtBackupDestinationSettingsView.StatusResultProperty
+                && SettingsBackupDestinationView.StatusResult is { } result
+                && DataContext is GodhaShellViewModel vm)
+            {
+                vm.ApplyBackupMigrationResult(result);
+            }
+        };
 
         SettingsFullTermsScrim.PointerPressed += (_, e) =>
         {
@@ -131,56 +146,32 @@ public partial class MainShellView : UserControl
         };
     }
 
-    private static Border CreateOverlayWindowDragStrip()
+    private async Task HandleLiveBackupDestinationSwitchAsync(InnvtBackupDestinationChangeRequestedArgs args)
     {
-        var strip = new Border
-        {
-            Name = "PART_WindowDragStrip",
-            Height = OverlayDragStripHeight,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(OperatingSystem.IsMacOS() ? InnvtWindowChrome.MacOsTrafficLightLeftInset : 0d, 0d, 0d, 0d),
-            Background = Brushes.Transparent,
-            IsHitTestVisible = true,
-            ZIndex = 1,
-        };
-        strip.PointerPressed += static (sender, e) =>
-        {
-            if (sender is Visual visual)
-                TryBeginWindowMoveDrag(visual, e);
-        };
-        return strip;
-    }
-
-    private static void AttachEmptyBackdropDrag(Control backdrop)
-    {
-        backdrop.PointerPressed += static (sender, e) =>
-        {
-            if (sender is Visual visual && !IsFromInteractiveDescendant(e.Source as Visual))
-                TryBeginWindowMoveDrag(visual, e);
-        };
-    }
-
-    private static void TryBeginWindowMoveDrag(Visual visual, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(visual).Properties.IsLeftButtonPressed)
+        if (DataContext is not GodhaShellViewModel vm)
             return;
 
-        if (TopLevel.GetTopLevel(visual) is Window window)
+        InnvtBackupMigrationRequest request;
+        try
         {
-            e.Handled = true;
-            window.BeginMoveDrag(e);
+            request = vm.BuildBackupMigrationRequest(args);
         }
-    }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            var err = new InnvtBackupMigrationResult
+            {
+                Status = InnvtBackupMigrationStatus.DestinationUnavailable,
+                Message = ex.Message,
+            };
+            SettingsBackupDestinationView.StatusResult = err;
+            vm.ApplyBackupMigrationResult(err);
+            return;
+        }
 
-    private static bool IsFromInteractiveDescendant(Visual? source)
-    {
-        for (var current = source; current is not null; current = current.GetVisualParent())
-        {
-            if (current is Button or ToggleButton or TextBox or ScrollBar or Thumb or CheckBox or RadioButton or ComboBox)
-                return true;
-        }
-        return false;
+        var result = await SettingsBackupDestinationView
+            .RunMigrationAsync(vm.BackupMigrationCoordinator, request)
+            .ConfigureAwait(true);
+        vm.ApplyBackupMigrationResult(result);
     }
 
     private void ConfigureStartupGateSurfaces()
@@ -213,8 +204,8 @@ public partial class MainShellView : UserControl
         };
 
         OnboardingHost.ProductQuickStartContent = BuildQuickStartFocusSelector();
-        OnboardingHost.BrowseFolderRequested += async (_, _) => await TryOpenNativeFolderPickerAsync();
-        SettingsBackupPreferenceStep.BrowseFolderRequested += async (_, _) => await TryOpenNativeFolderPickerAsync();
+        OnboardingHost.BrowseFolderRequested += async (_, _) => await TryOpenNativeFolderPickerAsync(forSettingsOverlay: false);
+        SettingsBackupDestinationView.BrowseFolderRequested += async (_, _) => await TryOpenNativeFolderPickerAsync(forSettingsOverlay: true);
     }
 
     private WrapPanel BuildQuickStartFocusSelector()
@@ -273,14 +264,22 @@ public partial class MainShellView : UserControl
         return panel;
     }
 
-    private async Task TryOpenNativeFolderPickerAsync()
+    private async Task TryOpenNativeFolderPickerAsync(bool forSettingsOverlay)
     {
         if (DataContext is not GodhaShellViewModel vm)
             return;
 
         var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel?.StorageProvider is not { CanPickFolder: true } provider)
+        {
+            vm.PickSuggestedCustomBackupFolderCommand.Execute(null);
+            if (forSettingsOverlay)
+            {
+                vm.PendingBackupProvider = InnvtBackupProvider.CustomFolder;
+                vm.PendingBackupCustomPath = vm.BackupCustomPath;
+            }
             return;
+        }
 
         try
         {
@@ -292,13 +291,21 @@ public partial class MainShellView : UserControl
             var picked = folders.FirstOrDefault()?.TryGetLocalPath();
             if (!string.IsNullOrWhiteSpace(picked))
             {
-                vm.SelectedBackupProvider = InnvtBackupProvider.CustomFolder;
-                vm.BackupCustomPath = picked;
+                if (forSettingsOverlay)
+                {
+                    vm.PendingBackupProvider = InnvtBackupProvider.CustomFolder;
+                    vm.PendingBackupCustomPath = picked;
+                }
+                else
+                {
+                    vm.SelectedBackupProvider = InnvtBackupProvider.CustomFolder;
+                    vm.BackupCustomPath = picked;
+                }
             }
         }
         catch (Exception)
         {
-            // Headless or restricted platform environment falls back cleanly to PickSuggestedCustomBackupFolderCommand
+            // Headless or restricted platform environment falls back cleanly
         }
     }
 

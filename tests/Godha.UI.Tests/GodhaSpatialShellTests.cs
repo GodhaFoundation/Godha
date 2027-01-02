@@ -4,7 +4,10 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Platform;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -22,6 +25,7 @@ using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Controls.Onboarding;
+using Innvt.Framework.Avalonia.Presentation;
 using Innvt.Framework.Contracts.Onboarding;
 using Innvt.Framework.Core.Lifecycle;
 using Innvt.Framework.Core.Onboarding;
@@ -1181,5 +1185,309 @@ public sealed class GodhaSpatialShellTests
             if (Directory.Exists(tempRoot))
                 Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Wave38_And_38_1_SplitBackFooter_LiveSettingsMigrationUi_ConflictSheet_And_TilingSafeMainWindow_Pass_And_Render_2x()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"godha-wave38-ui-{Guid.NewGuid():N}");
+        var liveVault = Path.Combine(tempRoot, "LiveVault");
+        var localBackupsRoot = Path.Combine(tempRoot, "LocalBackups");
+        var stateDir = Path.Combine(tempRoot, "Onboarding");
+        var fakeGDriveRoot = Path.Combine(tempRoot, "Library", "CloudStorage", "GoogleDrive-coach", "My Drive");
+        Directory.CreateDirectory(liveVault);
+        Directory.CreateDirectory(localBackupsRoot);
+        Directory.CreateDirectory(stateDir);
+        Directory.CreateDirectory(fakeGDriveRoot);
+
+        try
+        {
+            const string testPassphrase = "godha-wave38-ui-passphrase-2027!";
+            var probe = new StubBackupProbe(
+                tempRoot,
+                Path.Combine(tempRoot, "Library", "CloudStorage"),
+                Path.Combine(tempRoot, "Library", "CloudStorage", "GoogleDrive-coach"),
+                fakeGDriveRoot);
+            var resolver = new InnvtBackupLocationResolver(probe);
+            var localBackupsDir = resolver.ResolveBackupDirectory(
+                InnvtBackupProvider.LocalOnly,
+                GodhaOnboardingContentCatalog.AppFolderName,
+                localBackupsRoot,
+                null);
+            var fakeGDriveGodha = resolver.ResolveBackupDirectory(
+                InnvtBackupProvider.GoogleDrive,
+                GodhaOnboardingContentCatalog.AppFolderName,
+                localBackupsRoot,
+                null);
+            Directory.CreateDirectory(localBackupsDir);
+            Directory.CreateDirectory(fakeGDriveGodha);
+
+            // Seed real encrypted SQLCipher database in liveVault
+            using (var seededVault = Godha.Infrastructure.Storage.GodhaVaultStore.OpenEncrypted(
+                       Path.Combine(liveVault, Godha.Infrastructure.Storage.GodhaVaultBackupTransferAdapter.VaultDatabaseFileName),
+                       testPassphrase))
+            {
+                seededVault.SetRecoveryMetadata("wave38_ui_test", "live-ok");
+            }
+
+            // Seed foreign-key encrypted backup at GoogleDrive destination to exercise Wave 38 3-way conflict sheet
+            var foreignBytes = System.Text.Encoding.UTF8.GetBytes("foreign-godha-backup-payload");
+            var foreignDbPath = Path.Combine(fakeGDriveGodha, Godha.Infrastructure.Storage.GodhaVaultBackupTransferAdapter.VaultDatabaseFileName);
+            File.WriteAllBytes(foreignDbPath, foreignBytes);
+            var foreignSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(foreignBytes));
+            var conflictManifest = new InnvtBackupArchiveManifest
+            {
+                AppId = "com.godha.app",
+                AppVersion = "0.1.0",
+                DatabaseSchemaVersion = GodhaDatabaseSchemaCatalog.CurrentSchemaVersion,
+                KeyFingerprintSha256 = Godha.Infrastructure.Storage.GodhaVaultBackupTransferAdapter.ComputeKeyFingerprintSha256("other-device-key"),
+                CreatedUtc = DateTimeOffset.UtcNow.AddHours(-3),
+                Provider = InnvtBackupProvider.GoogleDrive,
+                Cadence = InnvtBackupCadence.Daily,
+                Files = [new InnvtBackupFileDigest(Godha.Infrastructure.Storage.GodhaVaultBackupTransferAdapter.VaultDatabaseFileName, foreignBytes.Length, foreignSha)],
+            };
+            File.WriteAllBytes(
+                Path.Combine(fakeGDriveGodha, InnvtBackupArchiveManifest.FileName),
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+                    conflictManifest,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+
+            HeadlessAvaloniaHarness.RunOnUiThread(() =>
+            {
+                var outDir = ResolveArtifactsParityDir();
+
+                // 1. Wave 38.1: MainWindow enforces tiling-safe MinWidth<=480, MinHeight<=480, CanResize=true, extended chrome
+                using var tileVm = new GodhaShellViewModel();
+                var mainWin = new MainWindow(tileVm);
+                try
+                {
+                    Assert.True(mainWin.CanResize);
+                    Assert.True(mainWin.MinWidth <= 480d, $"MainWindow.MinWidth {mainWin.MinWidth} exceeds tiling-safe 480px");
+                    Assert.True(mainWin.MinHeight <= 480d, $"MainWindow.MinHeight {mainWin.MinHeight} exceeds tiling-safe 480px");
+                    Assert.Equal(WindowDecorations.Full, mainWin.WindowDecorations);
+                    Assert.True(mainWin.ExtendClientAreaToDecorationsHint);
+                }
+                finally
+                {
+                    mainWin.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                // 2. Wave 38 Pillar A: Split ← Back Footer on Onboarding Step 2 (Backup) & Step 3 (Quick Start)
+                var onboardingStore = new InMemoryGodhaOnboardingStateStore(InnvtOnboardingState.Empty);
+                using var obVm = new GodhaShellViewModel(
+                    onboardingStateStore: onboardingStore,
+                    backupLocationResolver: resolver,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: localBackupsRoot,
+                    persistBackupsToDisk: false,
+                    liveVaultDirectory: liveVault,
+                    migrationStateDirectory: stateDir,
+                    vaultKeyPassphrase: testPassphrase);
+
+                var obView = new MainShellView(isReducedMotion: true) { DataContext = obVm };
+                obView.OnboardingFlowHost.CurrentStep = InnvtOnboardingStep.Backup;
+
+                var obWin = new Window { Width = 1280, Height = 800, RequestedThemeVariant = ThemeVariant.Dark, Content = obView };
+                try
+                {
+                    obWin.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    obWin.UpdateLayout();
+
+                    var backBtn = obView.OnboardingFlowHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_BackupBackButton");
+                    var backIcon = backBtn.GetVisualDescendants().OfType<IconView>().First(i => i.Name == "PART_BackupBackButton_Icon");
+                    var setupLaterBtn = obView.OnboardingFlowHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_SetupLaterButton");
+                    var continueBtn = obView.OnboardingFlowHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_BackupContinueButton");
+
+                    Assert.Equal("chevron-left", backIcon.IconId);
+                    Assert.True(backBtn.Bounds.Width >= 96d, $"Step 2 Back button too narrow: {backBtn.Bounds.Width:F1}");
+                    Assert.True(backBtn.Bounds.Height >= 40d, $"Step 2 Back button too short: {backBtn.Bounds.Height:F1}");
+                    AssertNotFluentBlue(backBtn.Background);
+
+                    var backPos = backBtn.TranslatePoint(new Point(0, 0), obView.OnboardingFlowHost);
+                    var laterPos = setupLaterBtn.TranslatePoint(new Point(0, 0), obView.OnboardingFlowHost);
+                    var contPos = continueBtn.TranslatePoint(new Point(0, 0), obView.OnboardingFlowHost);
+                    Assert.True(backPos!.Value.X < laterPos!.Value.X && laterPos.Value.X < contPos!.Value.X);
+
+                    // Post-Show live IsReducedMotion toggle preserves single ControlTheme
+                    var initialBackTheme = backBtn.Theme;
+                    obView.OnboardingFlowHost.IsReducedMotion = false;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(initialBackTheme, backBtn.Theme);
+                    obView.OnboardingFlowHost.IsReducedMotion = true;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(initialBackTheme, backBtn.Theme);
+
+                    // Advance to Step 3 Quick Start -> verify split ← Back / Finish footer
+                    continueBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    obWin.UpdateLayout();
+                    Assert.Equal(InnvtOnboardingStep.ProductQuickStart, obView.OnboardingFlowHost.CurrentStep);
+                    var qBack = obView.OnboardingFlowHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_QuickStartBackButton");
+                    Assert.Equal("chevron-left", qBack.GetVisualDescendants().OfType<IconView>().First(i => i.Name == "PART_QuickStartBackButton_Icon").IconId);
+                    Assert.True(qBack.Bounds.Width >= 96d);
+                }
+                finally
+                {
+                    obWin.Content = null;
+                    obWin.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                obView.OnboardingFlowHost.CurrentStep = InnvtOnboardingStep.Backup;
+                using (var step2Bmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    obView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "23-desktop-wave38-onboarding-step2-split-back-footer-dark-2x.png")))
+                {
+                    Assert.Equal(2560, step2Bmp.Width);
+                    AssertNonBlankVisual(step2Bmp, "Wave 38 Onboarding Step 2 Split Back Footer");
+                }
+
+                // 3. Wave 38 Pillar B: Live Settings Backup Destination Switching + Conflict Sheet + TitleBar Drag Strip
+                var completedStore = new InnvtOnboardingStateStore(stateDir);
+                completedStore.Save(new InnvtOnboardingState
+                {
+                    SchemaVersion = InnvtOnboardingState.CurrentSchemaVersion,
+                    OnboardingCompleted = true,
+                    TermsAcceptedVersion = GodhaOnboardingContentCatalog.CurrentTermsVersion,
+                    TermsAcceptedUtc = DateTimeOffset.UtcNow,
+                    LastSeenAppVersion = "0.1.0",
+                    BackupProvider = InnvtBackupProvider.LocalOnly,
+                    BackupCadence = InnvtBackupCadence.Daily,
+                });
+
+                using var settingsVm = new GodhaShellViewModel(
+                    onboardingStateStore: completedStore,
+                    backupLocationResolver: resolver,
+                    currentAppVersion: "0.1.0",
+                    localBackupFallbackRoot: localBackupsRoot,
+                    persistBackupsToDisk: true,
+                    liveVaultDirectory: liveVault,
+                    migrationStateDirectory: stateDir,
+                    vaultKeyPassphrase: testPassphrase);
+
+                Assert.NotNull(settingsVm.LastBackupRecoveryReport);
+                settingsVm.OpenBackupSettingsCommand.Execute(null);
+                Assert.True(settingsVm.IsBackupSettingsOverlayVisible);
+
+                var settingsView = new MainShellView(isReducedMotion: true) { DataContext = settingsVm };
+                var backupHost = settingsView.SettingsBackupDestinationHost;
+                backupHost.IsDestinationPickerOpen = true;
+                backupHost.PendingProvider = InnvtBackupProvider.GoogleDrive;
+
+                using (var pickerBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    settingsView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "24-desktop-wave38-settings-backup-picker-dark-2x.png")))
+                {
+                    Assert.Equal(2560, pickerBmp.Width);
+                    AssertNonBlankVisual(pickerBmp, "Wave 38 Settings Backup Destination Picker");
+                }
+
+                // Verify public InnvtOverlayDragHelper TitleBar role on Settings overlays
+                var sWin = new Window { Width = 1280, Height = 800, RequestedThemeVariant = ThemeVariant.Dark, Content = settingsView };
+                try
+                {
+                    sWin.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    sWin.UpdateLayout();
+
+                    var backupStrip = settingsView.BackupSettingsOverlayHost.GetVisualDescendants()
+                        .OfType<Border>()
+                        .First(b => b.Name == "PART_WindowDragStrip");
+                    AssertValidDragStrip(backupStrip, "BackupSettingsOverlay");
+                    Assert.Equal(WindowDecorationsElementRole.TitleBar, WindowDecorationProperties.GetElementRole(backupStrip));
+                    Assert.False(InnvtOverlayDragHelper.IsFromInteractiveDescendant(backupStrip));
+                    var settingsCloseBtn = settingsView.BackupSettingsOverlayHost.GetVisualDescendants()
+                        .OfType<Button>()
+                        .First();
+                    Assert.True(InnvtOverlayDragHelper.IsFromInteractiveDescendant(settingsCloseBtn));
+
+                    // Trigger live migration -> hits foreign-key TargetBackupConflict -> opens ConflictResolution sheet
+                    var migReq = settingsVm.BuildBackupMigrationRequest(new InnvtBackupDestinationChangeRequestedArgs(
+                        InnvtBackupProvider.GoogleDrive,
+                        null,
+                        InnvtBackupCadence.Daily,
+                        InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit)) with
+                    {
+                        FreeSpaceSafetyBufferBytes = 1024,
+                    };
+
+                    var conflictResult = AwaitOnUiThread(
+                        backupHost.RunMigrationAsync(settingsVm.BackupMigrationCoordinator, migReq));
+                    Dispatcher.UIThread.RunJobs();
+                    sWin.UpdateLayout();
+
+                    Assert.Equal(InnvtBackupMigrationStatus.TargetBackupConflict, conflictResult.Status);
+                    Assert.True(backupHost.MigrationSheet.IsOpen);
+                    Assert.Equal(InnvtBackupMigrationSheetMode.ConflictResolution, backupHost.MigrationSheet.Mode);
+                    Assert.False(backupHost.MigrationSheet.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ConflictRestoreButton").IsEnabled);
+
+                    // Live IsReducedMotion toggle post-Show on SettingsBackupDestinationView
+                    var changeBtn = backupHost.GetVisualDescendants().OfType<Button>().First(b => b.Name == "PART_ChangeDestinationButton");
+                    var changeTheme = changeBtn.Theme;
+                    backupHost.IsReducedMotion = false;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(changeTheme, changeBtn.Theme);
+                    backupHost.IsReducedMotion = true;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(changeTheme, changeBtn.Theme);
+                }
+                finally
+                {
+                    sWin.Content = null;
+                    sWin.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                // Render Conflict Sheet at Retina 2x
+                using (var conflictBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                    settingsView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "25-desktop-wave38-settings-backup-conflict-modal-dark-2x.png")))
+                {
+                    Assert.Equal(2560, conflictBmp.Width);
+                    AssertNonBlankVisual(conflictBmp, "Wave 38 Settings Backup Conflict Modal");
+                }
+
+                // Resolve conflict with OverwriteTargetWithCurrent -> commits encrypted SQLCipher backup to GoogleDrive & updates VM
+                var overwriteReq = settingsVm.BuildBackupMigrationRequest(
+                    new InnvtBackupDestinationChangeRequestedArgs(
+                        InnvtBackupProvider.GoogleDrive,
+                        null,
+                        InnvtBackupCadence.Daily,
+                        InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit),
+                    InnvtBackupTargetConflictResolution.OverwriteTargetWithCurrent) with
+                {
+                    FreeSpaceSafetyBufferBytes = 1024,
+                };
+                var finalRes = AwaitOnUiThread(
+                    backupHost.RunMigrationAsync(settingsVm.BackupMigrationCoordinator, overwriteReq));
+                settingsVm.ApplyBackupMigrationResult(finalRes);
+
+                Assert.Equal(InnvtBackupMigrationStatus.Succeeded, finalRes.Status);
+                Assert.Equal(InnvtBackupProvider.GoogleDrive, settingsVm.SelectedBackupProvider);
+                Assert.Equal(InnvtBackupProvider.GoogleDrive, backupHost.ActiveProvider);
+                Assert.True(File.Exists(Path.Combine(fakeGDriveGodha, Godha.Infrastructure.Storage.GodhaVaultBackupTransferAdapter.VaultDatabaseFileName)));
+                Assert.True(File.Exists(Path.Combine(fakeGDriveGodha, InnvtBackupArchiveManifest.FileName)));
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static T AwaitOnUiThread<T>(Task<T> task, int timeoutMs = 15_000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!task.IsCompleted)
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (task.IsCompleted)
+                break;
+            if (sw.ElapsedMilliseconds > timeoutMs)
+                throw new TimeoutException($"UI-thread async task did not complete within {timeoutMs}ms.");
+            Thread.Sleep(5);
+        }
+
+        return task.GetAwaiter().GetResult();
     }
 }

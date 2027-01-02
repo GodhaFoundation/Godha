@@ -207,8 +207,7 @@
                                     QuickStartSubtitle="Jump right in — switch disciplines or backup settings anytime."
                                     FinishButtonText="Enter Godha Arena"
                                     IsSolid="{Binding IsSolidGlass}"
-                                    CompleteCommand="{Binding CompleteOnboardingCommand}"
-                                    BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}" />
+                                    CompleteCommand="{Binding CompleteOnboardingCommand}" />
       </fwo:InnvtStartupGateOverlayHost.OnboardingContent>
 
       <!-- Wave 37 Version-Gated "What's New" Draggable Overlay (Once per version bump, or re-opened from Settings) -->
@@ -221,7 +220,7 @@
       </fwo:InnvtStartupGateOverlayHost.WhatsNewContent>
     </fwo:InnvtStartupGateOverlayHost>
 
-    <!-- Settings Re-Entry Overlay: Draggable CNSA 2.0 Backup Destination & Schedule -->
+    <!-- Settings Re-Entry Overlay: Wave 38 Live Backup Destination Switching & Safe Migration Sheet -->
     <Grid x:Name="BackupSettingsOverlay"
           IsVisible="{Binding IsBackupSettingsOverlayVisible}">
       <Border x:Name="BackupSettingsBackdrop"
@@ -233,14 +232,14 @@
                     VerticalScrollBarVisibility="Auto">
         <Grid Margin="16,48,16,20">
           <Border Classes="godha-popover"
-                  MaxWidth="660"
+                  MaxWidth="720"
                   HorizontalAlignment="Stretch"
                   VerticalAlignment="Center"
                   Padding="20">
             <StackPanel Spacing="12">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="2">
-                  <TextBlock Text="CNSA 2.0 ENCRYPTED BACKUP DESTINATION" FontSize="10.5" FontWeight="Bold"
+                  <TextBlock Text="ENCRYPTED BACKUP DESTINATION &amp; SAFE MIGRATION" FontSize="10.5" FontWeight="Bold"
                              Foreground="{DynamicResource InnvtBrandAccentTextBrush}" />
                   <TextBlock Text="Manage Backup Destination &amp; Schedule" FontSize="17" FontWeight="SemiBold" />
                 </StackPanel>
@@ -249,17 +248,20 @@
                         AutomationProperties.Name="Close Backup Destination Settings"
                         MinWidth="28" MinHeight="28" />
               </Grid>
-              <fw:InnvtBackupPreferenceStep x:Name="SettingsBackupPreferenceStep"
-                                            DetectedLocations="{Binding DetectedBackupLocations}"
-                                            SelectedProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
-                                            CustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
-                                            SelectedCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
-                                            ShowBackButton="False"
-                                            ContinueButtonText="Save &amp; Run CNSA 2.0 Backup"
-                                            SetupLaterButtonText="Keep on This Device"
-                                            BrowseFolderCommand="{Binding PickSuggestedCustomBackupFolderCommand}"
-                                            ContinueCommand="{Binding SaveBackupPreferenceAndRunPqcBackupCommand}"
-                                            SetupLaterCommand="{Binding ResetBackupToLocalOnlyCommand}" />
+              <fw:InnvtBackupDestinationSettingsView x:Name="SettingsBackupDestinationView"
+                                                     ActiveProvider="{Binding SelectedBackupProvider}"
+                                                     ActiveDirectoryPath="{Binding ActiveBackupDirectoryPath}"
+                                                     ActiveCadence="{Binding SelectedBackupCadence}"
+                                                     LastBackupUtc="{Binding LastBackupCompletedUtc}"
+                                                     LastBackupSizeBytes="{Binding LastBackupSizeBytes}"
+                                                     DetectedLocations="{Binding DetectedBackupLocations}"
+                                                     PendingProvider="{Binding PendingBackupProvider, Mode=TwoWay}"
+                                                     PendingCustomFolderPath="{Binding PendingBackupCustomPath, Mode=TwoWay}"
+                                                     PendingCadence="{Binding PendingBackupCadence, Mode=TwoWay}"
+                                                     OldDisposition="{Binding SelectedOldBackupDisposition, Mode=TwoWay}"
+                                                     StatusResult="{Binding BackupMigrationStatusResult, Mode=TwoWay}"
+                                                     IsSolid="{Binding IsSolidGlass}"
+                                                     BackupNowCommand="{Binding RunEncryptedPqcBackupNowCommand}" />
             </StackPanel>
           </Border>
         </Grid>

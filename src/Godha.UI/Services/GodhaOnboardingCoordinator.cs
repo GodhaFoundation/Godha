@@ -168,8 +168,11 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
     private readonly InnvtOnboardingGate _gate;
     private readonly InnvtBackupLocationResolver _locationResolver;
     private readonly GodhaPqcBackupEngine _backupEngine;
+    private readonly InnvtBackupDestinationMigrationCoordinator _migrationCoordinator;
     private readonly string _currentAppVersion;
     private readonly string _localFallbackRoot;
+    private readonly string _liveVaultDirectory;
+    private readonly string _vaultKeyFingerprintSha256;
     private readonly byte[] _kemPublicKey;
     private readonly byte[] _kemPrivateKey;
     private readonly byte[] _signingPublicKey;
@@ -181,7 +184,12 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         InnvtBackupLocationResolver? locationResolver = null,
         GodhaPqcBackupEngine? backupEngine = null,
         string? currentAppVersion = null,
-        string? localFallbackRoot = null)
+        string? localFallbackRoot = null,
+        string? liveVaultDirectory = null,
+        string? migrationStateDirectory = null,
+        IBackupSnapshotTransferAdapter? snapshotTransferAdapter = null,
+        IBackupDestinationProbe? destinationProbe = null,
+        string? vaultKeyPassphrase = null)
     {
         ArgumentNullException.ThrowIfNull(stateStore);
         _gate = new InnvtOnboardingGate(stateStore);
@@ -190,9 +198,35 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         _currentAppVersion = string.IsNullOrWhiteSpace(currentAppVersion)
             ? GodhaOnboardingContentCatalog.CurrentAppVersion
             : currentAppVersion.Trim();
-        _localFallbackRoot = string.IsNullOrWhiteSpace(localFallbackRoot)
+
+        // Wave 38: keep live vault directory strictly disjoint from local backup root so
+        // LocalOnly <-> Cloud/Custom switches never trigger false nested/live-vault overlap.
+        var resolvedLocalRoot = string.IsNullOrWhiteSpace(localFallbackRoot)
             ? ResolveDefaultLocalBackupRoot()
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(localFallbackRoot));
+        _localFallbackRoot = resolvedLocalRoot;
+
+        _liveVaultDirectory = string.IsNullOrWhiteSpace(liveVaultDirectory)
+            ? ResolveDisjointLiveVaultDirectory(resolvedLocalRoot)
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(liveVaultDirectory));
+
+        var resolvedStateDir = string.IsNullOrWhiteSpace(migrationStateDirectory)
+            ? ResolveDisjointMigrationStateDirectory(resolvedLocalRoot)
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(migrationStateDirectory));
+
+        var effectivePassphrase = string.IsNullOrWhiteSpace(vaultKeyPassphrase)
+            ? $"godha-local-vault-custody-{AppIdentity.ApplicationId}"
+            : vaultKeyPassphrase;
+        var effectiveAdapter = snapshotTransferAdapter ?? new GodhaVaultBackupTransferAdapter(effectivePassphrase);
+        _vaultKeyFingerprintSha256 = effectiveAdapter is GodhaVaultBackupTransferAdapter godhaAdapter
+            ? godhaAdapter.KeyFingerprintSha256
+            : GodhaVaultBackupTransferAdapter.ComputeKeyFingerprintSha256(effectivePassphrase);
+
+        var journalStore = new FileBackupMigrationJournalStore(resolvedStateDir);
+        _migrationCoordinator = new InnvtBackupDestinationMigrationCoordinator(
+            effectiveAdapter,
+            journalStore,
+            destinationProbe);
 
         (_kemPublicKey, _kemPrivateKey) = _backupEngine.GenerateBackupKemKeyPair();
         (_signingPublicKey, _signingPrivateKey) = _backupEngine.GenerateBackupSigningKeyPair();
@@ -201,7 +235,8 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
     public static GodhaOnboardingCoordinator CreateLive(
         string? stateDirectory = null,
         string? currentAppVersion = null,
-        string? localFallbackRoot = null)
+        string? localFallbackRoot = null,
+        string? liveVaultDirectory = null)
     {
         var resolvedStateDir = string.IsNullOrWhiteSpace(stateDirectory)
             ? ResolveDefaultLiveStateDirectory()
@@ -210,13 +245,88 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         var fallback = string.IsNullOrWhiteSpace(localFallbackRoot)
             ? ResolveDefaultLocalBackupRoot()
             : localFallbackRoot;
-        return new GodhaOnboardingCoordinator(store, currentAppVersion: currentAppVersion, localFallbackRoot: fallback);
+        return new GodhaOnboardingCoordinator(
+            store,
+            currentAppVersion: currentAppVersion,
+            localFallbackRoot: fallback,
+            liveVaultDirectory: liveVaultDirectory,
+            migrationStateDirectory: resolvedStateDir);
     }
 
     public string CurrentAppVersion => _currentAppVersion;
     public string LocalFallbackRoot => _localFallbackRoot;
-    public string ProfileRootDirectory => _localFallbackRoot;
+    public string LiveVaultDirectory => _liveVaultDirectory;
+    public string ProfileRootDirectory => _liveVaultDirectory;
+    public string VaultKeyFingerprintSha256 => _vaultKeyFingerprintSha256;
+    public InnvtBackupDestinationMigrationCoordinator MigrationCoordinator => _migrationCoordinator;
     public InnvtOnboardingState CurrentState => _gate.CurrentState;
+
+    public InnvtBackupEndpoint BuildCurrentBackupEndpoint()
+    {
+        var state = _gate.CurrentState;
+        var dir = ResolveTargetBackupDirectory(state.BackupProvider, state.BackupCustomPath, out _);
+        return new InnvtBackupEndpoint(state.BackupProvider, dir, state.BackupCadence, state.BackupCustomPath);
+    }
+
+    public InnvtBackupMigrationRequest BuildDestinationMigrationRequest(
+        InnvtBackupProvider targetProvider,
+        string? targetCustomFolderPath,
+        InnvtBackupCadence targetCadence,
+        InnvtBackupOldDestinationDisposition oldDisposition = InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit,
+        InnvtBackupTargetConflictResolution conflictResolution = InnvtBackupTargetConflictResolution.Prompt)
+    {
+        var source = BuildCurrentBackupEndpoint();
+        var targetDir = ResolveStrictTargetBackupDirectory(targetProvider, targetCustomFolderPath);
+        var target = new InnvtBackupEndpoint(
+            targetProvider,
+            targetDir,
+            targetCadence,
+            targetProvider == InnvtBackupProvider.CustomFolder ? targetCustomFolderPath?.Trim() : null);
+
+        return new InnvtBackupMigrationRequest
+        {
+            AppId = AppIdentity.ApplicationId,
+            AppVersion = _currentAppVersion,
+            DatabaseSchemaVersion = GodhaDatabaseSchemaCatalog.CurrentSchemaVersion,
+            KeyFingerprintSha256 = _vaultKeyFingerprintSha256,
+            LiveVaultDirectory = _liveVaultDirectory,
+            Source = source,
+            Target = target,
+            OldDisposition = oldDisposition,
+            ConflictResolution = conflictResolution,
+            CommitPreferenceAsync = (committedEndpoint, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                _gate.UpdateBackupPreference(
+                    committedEndpoint.Provider,
+                    committedEndpoint.CustomPath,
+                    committedEndpoint.Cadence);
+                return Task.CompletedTask;
+            },
+        };
+    }
+
+    public Task<InnvtBackupRecoveryReport> RecoverInterruptedMigrationAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var activeDir = ResolveTargetBackupDirectory(_gate.CurrentState.BackupProvider, _gate.CurrentState.BackupCustomPath, out _);
+        var localBackupsDir = ResolveTargetBackupDirectory(InnvtBackupProvider.LocalOnly, null, out _);
+        return _migrationCoordinator.RecoverInterruptedMigrationAsync(
+            additionalScanDirectories: [activeDir, localBackupsDir],
+            cancellationToken: cancellationToken);
+    }
+
+    public string ResolveStrictTargetBackupDirectory(InnvtBackupProvider provider, string? customPath)
+    {
+        if (provider == InnvtBackupProvider.InnvtOneFuture)
+            throw new ArgumentException("Innvt One Cloud Sync is Coming Soon and cannot yet be selected.", nameof(provider));
+
+        return _locationResolver.ResolveBackupDirectory(
+            provider,
+            GodhaOnboardingContentCatalog.AppFolderName,
+            _localFallbackRoot,
+            customPath);
+    }
 
     public static bool RequiresInitialTermsAcceptance(string? termsAcceptedVersion) =>
         InnvtOnboardingState.RequiresInitialTermsAcceptance(termsAcceptedVersion);
@@ -615,7 +725,31 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(baseDir))
             baseDir = Path.GetTempPath();
-        return Path.Combine(baseDir, "Godha");
+        return Path.Combine(baseDir, "Godha", "LocalBackups");
+    }
+
+    public static string ResolveDefaultLiveVaultDirectory()
+    {
+        var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(baseDir))
+            baseDir = Path.GetTempPath();
+        return Path.Combine(baseDir, "Godha", "LiveVault");
+    }
+
+    private static string ResolveDisjointLiveVaultDirectory(string localBackupRoot)
+    {
+        var parent = Path.GetDirectoryName(localBackupRoot);
+        if (!string.IsNullOrWhiteSpace(parent))
+            return Path.Combine(parent, "LiveVault");
+        return ResolveDefaultLiveVaultDirectory();
+    }
+
+    private static string ResolveDisjointMigrationStateDirectory(string localBackupRoot)
+    {
+        var parent = Path.GetDirectoryName(localBackupRoot);
+        if (!string.IsNullOrWhiteSpace(parent))
+            return Path.Combine(parent, "Onboarding");
+        return ResolveDefaultLiveStateDirectory();
     }
 
     public void Dispose()
@@ -623,6 +757,7 @@ public sealed class GodhaOnboardingCoordinator : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _migrationCoordinator.Dispose();
         CryptographicOperations.ZeroMemory(_kemPrivateKey);
         CryptographicOperations.ZeroMemory(_signingPrivateKey);
     }

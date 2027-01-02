@@ -344,10 +344,10 @@ public sealed class ArchitectureGuardTests
         var backupEngineCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaPqcBackupEngine.cs"));
         var pkgProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Packages.props"));
 
-        // 1. Canonical Framework Wave 33 controls adopted directly (zero local forks)
+        // 1. Canonical Framework Wave 33/38 controls adopted directly (zero local forks)
         Assert.Contains("<fw:InnvtOnboardingFlowHost", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtWhatsNewDialog", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("<fw:InnvtBackupPreferenceStep", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtBackupDestinationSettingsView", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtExpandableAgreementCard", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("OpenBackupSettingsCommand", vaultViewAxaml, StringComparison.Ordinal);
         Assert.Contains("ReopenWhatsNewCommand", vaultViewAxaml, StringComparison.Ordinal);
@@ -510,9 +510,8 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("FullTermsBody=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("FullTermsUrl=", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("SettingsFullTermsSheet", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("PART_WindowDragStrip", mainShellCs, StringComparison.Ordinal);
-        Assert.Contains("BeginMoveDrag", mainShellCs, StringComparison.Ordinal);
-        Assert.Contains("MacOsTrafficLightLeftInset", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOverlayDragHelper.CreateWindowDragStrip", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOverlayDragHelper.AttachBackdropWindowDrag", mainShellCs, StringComparison.Ordinal);
 
         // 4. Honest non-contradictory copy, real legal URL under godha.innvt.in, zero placeholders or old brand names
         Assert.Contains("https://godha.innvt.in/legal/terms", catalogCs, StringComparison.Ordinal);
@@ -547,5 +546,48 @@ public sealed class ArchitectureGuardTests
         }
 
         Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void Wave38_And_38_1_SplitBackFooter_LiveBackupMigration_TilingDefaults_And_PublicDragHelper_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var mainWindowAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Desktop", "MainWindow.axaml"));
+        var mainWindowCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Desktop", "MainWindow.axaml.cs"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml"));
+        var mainShellCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Views", "MainShellView.axaml.cs"));
+        var shellVmCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "ViewModels", "GodhaShellViewModel.cs"));
+        var coordCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.UI", "Services", "GodhaOnboardingCoordinator.cs"));
+        var transferCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Infrastructure", "Storage", "GodhaVaultBackupTransferAdapter.cs"));
+        var ossMigCs = File.ReadAllText(Path.Combine(appRoot, "src", "Godha.Core", "Services", "GodhaOssBackupMigrationAdapter.cs"));
+
+        // 1. Wave 38.1: Tiling-safe MainWindow defaults (MinHeight <= 480) via InnvtWindowChrome.ApplyDesktopWindowDefaults
+        Assert.Contains("MinHeight=\"480\"", mainWindowAxaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("MinHeight=\"600\"", mainWindowAxaml, StringComparison.Ordinal);
+        Assert.Contains("InnvtWindowChrome.ApplyDesktopWindowDefaults", mainWindowCs, StringComparison.Ordinal);
+
+        // 2. Wave 38.1: Public InnvtOverlayDragHelper reused directly; zero duplicate private drag helpers in MainShellView
+        Assert.Contains("InnvtOverlayDragHelper.CreateWindowDragStrip()", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOverlayDragHelper.AttachBackdropWindowDrag(", mainShellCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("private static bool IsFromInteractiveDescendant", mainShellCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("window.BeginMoveDrag(", mainShellCs, StringComparison.Ordinal);
+
+        // 3. Wave 38: Live Settings Backup Destination Switching + SQLCipher transfer adapter + OpenSource parity + startup recovery
+        Assert.Contains("<fw:InnvtBackupDestinationSettingsView", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("RunMigrationAsync(", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("OpenFolderPickerAsync(", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("RecoverInterruptedMigrationAsync(", shellVmCs, StringComparison.Ordinal);
+        Assert.Contains("LocalBackups", coordCs, StringComparison.Ordinal);
+        Assert.Contains("LiveVault", coordCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtBackupDestinationMigrationCoordinator", coordCs, StringComparison.Ordinal);
+
+        Assert.Contains("IBackupSnapshotTransferAdapter", transferCs, StringComparison.Ordinal);
+        Assert.Contains("PRAGMA journal_mode = DELETE;", transferCs, StringComparison.Ordinal);
+        Assert.Contains("PRAGMA integrity_check;", transferCs, StringComparison.Ordinal);
+        Assert.Contains("SqliteOpenMode.ReadOnly", transferCs, StringComparison.Ordinal);
+
+        Assert.Contains("IInnvtContractBackupSnapshotTransferAdapter", ossMigCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtContractBackupDestinationMigrationCoordinator", ossMigCs, StringComparison.Ordinal);
+        Assert.Contains("PRAGMA journal_mode = DELETE;", ossMigCs, StringComparison.Ordinal);
     }
 }

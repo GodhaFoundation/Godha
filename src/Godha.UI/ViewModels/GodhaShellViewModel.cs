@@ -77,6 +77,15 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     [ObservableProperty] private InnvtBackupProvider _selectedBackupProvider = InnvtBackupProvider.LocalOnly;
     [ObservableProperty] private string? _backupCustomPath;
     [ObservableProperty] private InnvtBackupCadence _selectedBackupCadence = InnvtBackupCadence.Daily;
+    [ObservableProperty] private string _activeBackupDirectoryPath = string.Empty;
+    [ObservableProperty] private DateTimeOffset? _lastBackupCompletedUtc;
+    [ObservableProperty] private long? _lastBackupSizeBytes;
+    [ObservableProperty] private InnvtBackupProvider _pendingBackupProvider = InnvtBackupProvider.LocalOnly;
+    [ObservableProperty] private string? _pendingBackupCustomPath;
+    [ObservableProperty] private InnvtBackupCadence _pendingBackupCadence = InnvtBackupCadence.Daily;
+    [ObservableProperty] private InnvtBackupOldDestinationDisposition _selectedOldBackupDisposition =
+        InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit;
+    [ObservableProperty] private InnvtBackupMigrationResult? _backupMigrationStatusResult;
     [ObservableProperty] private string _selectedQuickStartFocus = "home";
     [ObservableProperty] private string _backupDestinationSummary = string.Empty;
     [ObservableProperty] private string _lastPqcBackupStatus =
@@ -163,6 +172,10 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
     public GodhaBackupRunOutcome? LastBackupOutcome { get; private set; }
     public GodhaDiscoveredBackupCandidate? DiscoveredRecoveryBackup { get; private set; }
     public GodhaBackupRestoreOutcome? LastRestoreOutcome { get; private set; }
+    public InnvtBackupRecoveryReport? LastBackupRecoveryReport { get; private set; }
+    public InnvtBackupDestinationMigrationCoordinator BackupMigrationCoordinator => _onboardingCoordinator.MigrationCoordinator;
+    public string LiveVaultDirectory => _onboardingCoordinator.LiveVaultDirectory;
+    public string VaultKeyFingerprintSha256 => _onboardingCoordinator.VaultKeyFingerprintSha256;
 
     public string OnboardingHeadline => GodhaOnboardingContentCatalog.WelcomeHeadline;
     public string OnboardingSubtitle => GodhaOnboardingContentCatalog.WelcomeSubtitle;
@@ -195,7 +208,12 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         bool persistBackupsToDisk = true,
         Func<GodhaStartupStorageFailure?>? startupHealthCheck = null,
         string? profileDirectoryForRecovery = null,
-        Func<GodhaDiscoveredBackupCandidate, GodhaBackupRestoreOutcome>? restoreBackupAction = null)
+        Func<GodhaDiscoveredBackupCandidate, GodhaBackupRestoreOutcome>? restoreBackupAction = null,
+        string? liveVaultDirectory = null,
+        string? migrationStateDirectory = null,
+        IBackupSnapshotTransferAdapter? snapshotTransferAdapter = null,
+        IBackupDestinationProbe? destinationProbe = null,
+        string? vaultKeyPassphrase = null)
     {
         ArgumentNullException.ThrowIfNull(onboardingStateStore);
 
@@ -206,13 +224,23 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             backupLocationResolver,
             backupEngine: null,
             currentAppVersion: currentAppVersion,
-            localFallbackRoot: localBackupFallbackRoot);
+            localFallbackRoot: localBackupFallbackRoot,
+            liveVaultDirectory: liveVaultDirectory,
+            migrationStateDirectory: migrationStateDirectory,
+            snapshotTransferAdapter: snapshotTransferAdapter,
+            destinationProbe: destinationProbe,
+            vaultKeyPassphrase: vaultKeyPassphrase);
         _persistBackupsToDisk = persistBackupsToDisk;
         _startupHealthCheck = startupHealthCheck;
         _restoreBackupAction = restoreBackupAction;
         _profileDirectoryForRecovery = string.IsNullOrWhiteSpace(profileDirectoryForRecovery)
             ? _onboardingCoordinator.ProfileRootDirectory
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectoryForRecovery));
+
+        if (_persistBackupsToDisk)
+        {
+            LastBackupRecoveryReport = _onboardingCoordinator.RecoverInterruptedMigrationAsync().GetAwaiter().GetResult();
+        }
 
         OnboardingStoryItems = GodhaOnboardingCoordinator.BuildStoryItems();
         OnboardingTermsHighlights = GodhaOnboardingCoordinator.BuildTermsHighlights();
@@ -223,6 +251,9 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         _selectedBackupProvider = persistedState.BackupProvider;
         _backupCustomPath = persistedState.BackupCustomPath;
         _selectedBackupCadence = persistedState.BackupCadence;
+        _pendingBackupProvider = persistedState.BackupProvider;
+        _pendingBackupCustomPath = persistedState.BackupCustomPath;
+        _pendingBackupCadence = persistedState.BackupCadence;
 
         var initialFailure = _startupHealthCheck?.Invoke();
         if (initialFailure is not null)
@@ -271,9 +302,10 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         var resolvedStateDir = string.IsNullOrWhiteSpace(stateDirectory)
             ? GodhaOnboardingCoordinator.ResolveDefaultLiveStateDirectory()
             : Path.GetFullPath(stateDirectory);
-        var resolvedProfileRoot = string.IsNullOrWhiteSpace(localBackupFallbackRoot)
+        var resolvedBackupRoot = string.IsNullOrWhiteSpace(localBackupFallbackRoot)
             ? GodhaOnboardingCoordinator.ResolveDefaultLocalBackupRoot()
             : Path.GetFullPath(localBackupFallbackRoot);
+        var resolvedLiveVault = GodhaOnboardingCoordinator.ResolveDefaultLiveVaultDirectory();
 
         try
         {
@@ -283,10 +315,12 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
                 onboardingStateStore: store,
                 backupLocationResolver: null,
                 currentAppVersion: currentAppVersion,
-                localBackupFallbackRoot: resolvedProfileRoot,
+                localBackupFallbackRoot: resolvedBackupRoot,
                 persistBackupsToDisk: true,
-                startupHealthCheck: () => GodhaOnboardingCoordinator.CheckStartupStorageHealth(resolvedStateDir, resolvedProfileRoot),
-                profileDirectoryForRecovery: resolvedProfileRoot);
+                startupHealthCheck: () => GodhaOnboardingCoordinator.CheckStartupStorageHealth(resolvedStateDir, resolvedLiveVault),
+                profileDirectoryForRecovery: resolvedLiveVault,
+                liveVaultDirectory: resolvedLiveVault,
+                migrationStateDirectory: resolvedStateDir);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException)
         {
@@ -294,10 +328,12 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
                 onboardingStateStore: new DeferredLiveGodhaOnboardingStateStore(resolvedStateDir),
                 backupLocationResolver: null,
                 currentAppVersion: currentAppVersion,
-                localBackupFallbackRoot: resolvedProfileRoot,
+                localBackupFallbackRoot: resolvedBackupRoot,
                 persistBackupsToDisk: true,
-                startupHealthCheck: () => GodhaOnboardingCoordinator.CheckStartupStorageHealth(resolvedStateDir, resolvedProfileRoot),
-                profileDirectoryForRecovery: resolvedProfileRoot);
+                startupHealthCheck: () => GodhaOnboardingCoordinator.CheckStartupStorageHealth(resolvedStateDir, resolvedLiveVault),
+                profileDirectoryForRecovery: resolvedLiveVault,
+                liveVaultDirectory: resolvedLiveVault,
+                migrationStateDirectory: resolvedStateDir);
         }
     }
 
@@ -527,11 +563,54 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         SelectedBackupProvider = current.BackupProvider;
         BackupCustomPath = current.BackupCustomPath;
         SelectedBackupCadence = current.BackupCadence;
+        PendingBackupProvider = current.BackupProvider;
+        PendingBackupCustomPath = current.BackupCustomPath;
+        PendingBackupCadence = current.BackupCadence;
+        RefreshOnboardingAndBackupSummaries();
         IsWhatsNewOverlayVisible = false;
         IsTermsSettingsOverlayVisible = false;
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
         IsBackupSettingsOverlayVisible = true;
+    }
+
+    public InnvtBackupMigrationRequest BuildBackupMigrationRequest(
+        InnvtBackupDestinationChangeRequestedArgs args,
+        InnvtBackupTargetConflictResolution conflictResolution = InnvtBackupTargetConflictResolution.Prompt)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return _onboardingCoordinator.BuildDestinationMigrationRequest(
+            targetProvider: args.TargetProvider,
+            targetCustomFolderPath: args.CustomFolderPath,
+            targetCadence: args.Cadence,
+            oldDisposition: args.OldDisposition,
+            conflictResolution: conflictResolution);
+    }
+
+    public void ApplyBackupMigrationResult(InnvtBackupMigrationResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        BackupMigrationStatusResult = result;
+        if (result.IsSuccess && result.ActiveEndpoint is { } active)
+        {
+            SelectedBackupProvider = active.Provider;
+            BackupCustomPath = active.CustomPath;
+            SelectedBackupCadence = active.Cadence;
+            PendingBackupProvider = active.Provider;
+            PendingBackupCustomPath = active.CustomPath;
+            PendingBackupCadence = active.Cadence;
+            ActiveBackupDirectoryPath = active.DirectoryPath;
+            if (result.CommittedManifest is { } manifest)
+            {
+                LastBackupCompletedUtc = manifest.CreatedUtc;
+                LastBackupSizeBytes = manifest.Files.Sum(static f => f.SizeBytes);
+            }
+
+            LastPqcBackupStatus = string.IsNullOrWhiteSpace(result.AsyncCloudSyncNote)
+                ? result.Message
+                : $"{result.Message} {result.AsyncCloudSyncNote}";
+            RefreshOnboardingAndBackupSummaries();
+        }
     }
 
     [RelayCommand]
@@ -589,6 +668,12 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
             writeToDisk: _persistBackupsToDisk);
         LastBackupOutcome = outcome;
         LastPqcBackupStatus = outcome.StatusSummary;
+        if (outcome.Succeeded)
+        {
+            LastBackupCompletedUtc = DateTimeOffset.UtcNow;
+            if (!string.IsNullOrWhiteSpace(outcome.ArchiveFilePath) && File.Exists(outcome.ArchiveFilePath))
+                LastBackupSizeBytes = new FileInfo(outcome.ArchiveFilePath).Length;
+        }
     }
 
     [RelayCommand]
@@ -1319,6 +1404,10 @@ public partial class GodhaShellViewModel : ObservableObject, IDisposable
         var pathNote = state.BackupProvider == InnvtBackupProvider.CustomFolder && !string.IsNullOrWhiteSpace(state.BackupCustomPath)
             ? $" · {state.BackupCustomPath}"
             : string.Empty;
+        ActiveBackupDirectoryPath = _onboardingCoordinator.ResolveTargetBackupDirectory(
+            state.BackupProvider,
+            state.BackupCustomPath,
+            out _);
         BackupDestinationSummary =
             $"{providerName}{pathNote} · Schedule: {state.BackupCadence} · CNSA 2.0 (ML-KEM-1024 + AES-256-GCM + ML-DSA-87)";
         TermsAcceptanceSummary = state.TermsAcceptedVersion is { Length: > 0 } ver
